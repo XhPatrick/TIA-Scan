@@ -1,9 +1,15 @@
 ﻿Mingcedar Scan
 Windows x64 使用说明
 
+安装与启动
+
+使用安装版时，双击文件名以 -Setup.exe 结尾的安装程序，按提示为当前用户安装。在 Windows 开始菜单中打开 Mingcedar Scan。卸载时可在 Windows 设置的应用列表中找到 Mingcedar Scan。
+
+使用便携版时，完整解压 ZIP，双击 Mingcedar.Scan.exe。移动或复制程序时请保留整个解压目录，包括 runtime 文件夹。
+
 开始扫描
 
-完整解压 ZIP，双击 Mingcedar.Scan.exe。移动程序时请一起复制 runtime 文件夹，里面包含 Qt、Python、离线读取器和 SQLite。扫描使用本地工程文件，无需安装博图。
+扫描使用本地工程文件，无需安装博图。
 
 点击「打开工程」或把工程拖入窗口。支持未压缩的 TIA Portal V14 至 V21 工程，包括 V15.1。也可从「菜单」→「文件」打开工程目录或输入路径。
 工程只有一台 PLC 时会自动开始扫描。多台 PLC 时，选择一台后点击「开始扫描」。要限制到程序组或数据块，在「文件」→「设置扫描范围」中选择，再点「重新扫描」。

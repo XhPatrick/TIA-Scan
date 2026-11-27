@@ -8,7 +8,8 @@ QDialog { background: #ffffff; }
 QSplitter::handle { width: 1px; }
 QLabel[role="caption"] { color: #556268; }
 QLabel[role="heading"] { color: #172428; font-size: 14px; font-weight: 600; }
-QLabel#emptyResults { color: #71798b; background: #ffffff; }
+QFrame#emptyResults { background: #ffffff; }
+QFrame#emptyResults QLabel { color: #52686f; font-size: 14px; font-weight: 500; }
 QPushButton {
     background: #ffffff;
     border: 1px solid #e1e5ef;

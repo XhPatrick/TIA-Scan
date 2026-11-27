@@ -92,7 +92,7 @@ def verify_reader(reader, version):
         raise ValueError(f"The Windows x64 Native AOT reader must report: {expected}")
 
 
-def archive_windows(app, engine, python_license, output):
+def archive_windows(app, engine, python_license, output, inno_compiler=None):
     packaging = Path(__file__).resolve().parent
     desktop = packaging.parent
     version = (desktop / "scan_ui" / "VERSION").read_text(encoding="ascii").strip()
@@ -119,6 +119,16 @@ def archive_windows(app, engine, python_license, output):
             package.write(packaging / "THIRD_PARTY_NOTICES.txt", f"{bundle}/licenses/THIRD_PARTY_NOTICES.txt")
             package.write(python_license, f"{bundle}/licenses/Python-LICENSE.txt")
             package.write(desktop / "使用说明.txt", f"{bundle}/使用说明.txt")
+        if inno_compiler:
+            stage = archive.parent.resolve()
+            with ZipFile(archive) as package:
+                package.extractall(stage)
+            subprocess.run([
+                inno_compiler, f"/DPayloadDir={stage / bundle}", f"/DAppVersion={version}",
+                f"/O{stage}", str(packaging / "Mingcedar.Scan.iss"),
+            ], check=True)
+            installer = stage / f"{bundle}-Setup.exe"
+            installer.replace(output / installer.name)
         archive.replace(target)
     return target
 
@@ -129,4 +139,5 @@ if __name__ == "__main__":
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--python-license", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--inno-compiler", help="Path to ISCC.exe to also build the per-user installer")
     print(archive_windows(**vars(parser.parse_args())))

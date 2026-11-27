@@ -28,6 +28,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\offline-desktop\package-wi
 
 如果编译机上安装了多个 SDK 或 Python，可用 `-DotNetExecutable` 和 `-PythonExecutable` 指定相应的可执行文件。
 
+需要同时生成安装版时，给同一条命令加上 `-InnoCompiler "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"`，路径指向本机安装的 Inno Setup 6.3 或更高的 6.x 版本。安装包文件名以 `-Setup.exe` 结尾，内容取自刚生成的便携 ZIP。
+
 打包脚本会检查扫描引擎的 x64 原生文件头和运行模式，核对每个含业务代码的界面模块是否有对应的原生扩展，并检查启动程序内嵌归档及运行库 ZIP 是否夹带 `scan_ui` 源码或业务字节码。检查通过后才会写入最终 ZIP。原生编译提高了还原业务逻辑的成本，发布包中的机器码、界面文本和资源仍可分析。
 
 开发时可在独立 Python 环境安装 `offline-desktop/requirements.txt`，将 `SSDB_EXECUTABLE` 指向为当前系统构建的 `ssdb`，运行 `python offline-desktop/main.py`。离线引擎可通过 `Mingcedar.Scan.slnx` 打开。

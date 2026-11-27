@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string] $OutputDirectory,
     [string] $PythonExecutable,
-    [string] $DotNetExecutable = 'dotnet'
+    [string] $DotNetExecutable = 'dotnet',
+    [string] $InnoCompiler
 )
 
 $ErrorActionPreference = 'Stop'
@@ -45,7 +46,9 @@ try {
     & $DotNetExecutable publish $reader -c Release -r win-x64 -p:PublishAot=true "-p:Version=$version" --artifacts-path (Join-Path $stage 'build') -o $engine
     if ($LASTEXITCODE -ne 0) { throw 'Building the offline reader failed.' }
     $pythonHome = & $python -c 'import sys; print(sys.base_prefix)'
-    & $python (Join-Path $package 'archive_windows.py') --app $app --engine $engine --python-license (Join-Path $pythonHome 'LICENSE.txt') --output $output
+    $setupArgs = @()
+    if ($InnoCompiler) { $setupArgs = @('--inno-compiler', $InnoCompiler) }
+    & $python (Join-Path $package 'archive_windows.py') --app $app --engine $engine --python-license (Join-Path $pythonHome 'LICENSE.txt') --output $output @setupArgs
     if ($LASTEXITCODE -ne 0) { throw 'Packaging Mingcedar Scan failed.' }
 }
 finally {

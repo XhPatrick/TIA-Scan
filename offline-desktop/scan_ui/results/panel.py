@@ -1,6 +1,7 @@
 from html import escape
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, Qt
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QStackedWidget,
     QVBoxLayout, QWidget,
@@ -12,6 +13,42 @@ from ..theme import button
 from .filters import FIELDS, FilterPanel
 from .model import Points
 from .view import PointTable
+
+
+class EmptyTagsIcon(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(80, 76)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#edf5f4"))
+        painter.drawEllipse(QRectF(5, 3, 70, 70))
+
+        outline = QPen(QColor("#58909a"), 1.6)
+        outline.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(outline)
+        painter.setBrush(Qt.GlobalColor.white)
+        painter.drawRoundedRect(QRectF(16, 19, 43, 34), 5, 5)
+        painter.drawLine(QPointF(17, 28), QPointF(58, 28))
+
+        painter.setPen(Qt.PenStyle.NoPen)
+        for y, width in ((33, 17), (40, 11)):
+            painter.setBrush(QColor("#65a0a3"))
+            painter.drawRoundedRect(QRectF(22, y, 4, 4), 1, 1)
+            painter.setBrush(QColor("#c3d9d9"))
+            painter.drawRoundedRect(QRectF(30, y + 1, width, 2), 1, 1)
+
+        handle = QPen(QColor("#246577"), 3)
+        handle.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(handle)
+        painter.drawLine(QPointF(60, 54), QPointF(67, 61))
+        painter.setPen(QPen(QColor("#246577"), 2))
+        painter.setBrush(QColor("#e5f2f2"))
+        painter.drawEllipse(QRectF(44, 38, 19, 19))
+        painter.end()
 
 
 class ResultsPanel(QFrame):
@@ -68,9 +105,15 @@ class ResultsPanel(QFrame):
 
         self.model = Points(self)
         self.table = PointTable(self.model)
-        self.empty = QLabel()
+        self.empty = QFrame()
         self.empty.setObjectName("emptyResults")
-        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout = QVBoxLayout(self.empty)
+        empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.setSpacing(10)
+        empty_layout.addWidget(EmptyTagsIcon(), alignment=Qt.AlignmentFlag.AlignHCenter)
+        self.empty_message = QLabel()
+        self.empty_message.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(self.empty_message)
         self.content = QStackedWidget()
         self.content.addWidget(self.empty)
         self.content.addWidget(self.table)
@@ -133,7 +176,7 @@ class ResultsPanel(QFrame):
         self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.model.columnCount() - 1)
         self._breadcrumb()
         if self.page is None:
-            self.empty.setText(tr("尚无点位"))
+            self.empty_message.setText(tr("尚无点位"))
         else:
             self.show_page(self.page, self.only_checked, self.conditions)
 
@@ -149,5 +192,5 @@ class ResultsPanel(QFrame):
         self.filters.setText(tr("筛选 · {count}", count=filter_count) if filter_count else tr("筛选"))
         self.selected_only.setChecked(only_checked)
         self.content.setCurrentWidget(self.table if page["total"] else self.empty)
-        self.empty.setText(tr("没有符合条件的已选点位") if only_checked else tr("没有匹配的点位"))
+        self.empty_message.setText(tr("没有符合条件的已选点位") if only_checked else tr("没有匹配的点位"))
         self.table.set_header_state(page["matched_checked"], page["total"])

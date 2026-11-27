@@ -51,6 +51,8 @@ class Workspace(QMainWindow):
         self.commands = WorkspaceMenus(self)
         self._wire()
         self._update_actions()
+        # Start on the window so the first Tab focuses the brand button.
+        self.setFocus(Qt.FocusReason.OtherFocusReason)
         if initial:
             QTimer.singleShot(0, lambda: self.open_path(initial))
 
