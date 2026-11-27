@@ -5,15 +5,15 @@ from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyledItemDelegat
 from .model import PLC_COLUMN, display_value
 
 
-INK = QColor("#172428")
-LOW = QColor("#556268")
-HAIRLINE = QColor("#e8eaeb")
-ACCENT = QColor("#155d70")
-SELECTED = QColor("#e7f0f2")
+INK = QColor("#263140")
+LOW = QColor("#5c6778")
+HAIRLINE = QColor("#e8ebf0")
+ACCENT = QColor("#355fc0")
+SELECTED = QColor("#e9effc")
 
 
 def paint_check(painter, rect, state):
-    box = QRectF(rect.center().x() - 9, rect.center().y() - 9, 18, 18)
+    box = QRectF(rect.center().x() - 7.5, rect.center().y() - 7.5, 15, 15)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     if state == "□":
         painter.setPen(QPen(LOW, 1))
@@ -38,7 +38,7 @@ class PointHeader(QHeaderView):
             super().paintSection(painter, rect, index)
             return
         painter.save()
-        painter.fillRect(rect, QColor("#fafbfa"))
+        painter.fillRect(rect, QColor("#edf0f6"))
         painter.setPen(HAIRLINE)
         painter.drawLine(rect.bottomLeft(), rect.bottomRight())
         paint_check(painter, rect, self.model().header_state)
@@ -52,9 +52,7 @@ class PointCell(QStyledItemDelegate):
         self.points = table.model()
         self.data_font = QFont("Consolas")
         self.data_font.setStyleHint(QFont.StyleHint.Monospace)
-        self.data_font.setPixelSize(14)
-        self.name_font = QFont(self.data_font)
-        self.name_font.setWeight(QFont.Weight.Medium)
+        self.data_font.setPixelSize(13)
 
     def paint(self, painter, option, index):
         painter.save()
@@ -70,30 +68,17 @@ class PointCell(QStyledItemDelegate):
         if column == 0 and picked is not None:
             paint_check(painter, rect, "✓" if picked else "□")
         elif text := display_value(row, column):
-            data_rect = rect.adjusted(9, 0, -8, 0)
+            data_rect = rect.adjusted(6, 0, -5, 0)
             painter.setPen(INK)
             painter.setFont(self.data_font if column in (1, 2, 3) else option.font)
             metrics = painter.fontMetrics()
             if column in (4, 5):
                 painter.setPen(ACCENT if text == "T" else LOW)
                 painter.drawText(data_rect, Qt.AlignmentFlag.AlignCenter, "✓" if text == "T" else "–")
-            elif column == 1 and (prefix := text.partition('".'))[1]:
-                tag = prefix[0] + prefix[1]
-                width = metrics.horizontalAdvance(tag)
-                if width < data_rect.width() * 0.7:
-                    painter.setPen(LOW)
-                    painter.drawText(data_rect, Qt.AlignmentFlag.AlignVCenter, tag)
-                    data_rect.adjust(width, 0, 0, 0)
-                    painter.setPen(INK)
-                    painter.setFont(self.name_font)
-                    value = painter.fontMetrics().elidedText(prefix[2], Qt.TextElideMode.ElideRight, data_rect.width())
-                    painter.drawText(data_rect, Qt.AlignmentFlag.AlignVCenter, value)
-                else:
-                    painter.drawText(data_rect, Qt.AlignmentFlag.AlignVCenter,
-                                     metrics.elidedText(text, Qt.TextElideMode.ElideRight, data_rect.width()))
             else:
-                painter.drawText(data_rect, Qt.AlignmentFlag.AlignVCenter,
-                                 metrics.elidedText(text, Qt.TextElideMode.ElideRight, data_rect.width()))
+                elide = Qt.TextElideMode.ElideMiddle if column in (1, 2, 3) else Qt.TextElideMode.ElideRight
+                value = metrics.elidedText(text, elide, data_rect.width())
+                painter.drawText(data_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, value)
         if self.table.hasFocus() and index == self.table.currentIndex():
             painter.setPen(QPen(ACCENT, 1, Qt.PenStyle.DotLine))
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -115,20 +100,27 @@ class PointTable(QTableView):
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.setWordWrap(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setShowGrid(False)
         self.verticalHeader().hide()
-        self.verticalHeader().setDefaultSectionSize(30)
+        self.verticalHeader().setDefaultSectionSize(26)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         header = self.horizontalHeader()
-        header.setFixedHeight(36)
+        header.setFixedHeight(30)
         header.setSectionsClickable(True)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setResizeContentsPrecision(0)  # Double-click measures only visible rows in the paged model.
         header.sectionClicked.connect(self._header_clicked)
-        header.setMinimumSectionSize(34)
-        self.setColumnWidth(PLC_COLUMN, 100)
+        header.setMinimumSectionSize(28)
+        self._symbol_width = 0
+        self._sizing = False
+        for column, width in ((0, 32), (2, 118), (3, 69), (4, 48), (5, 48), (PLC_COLUMN, 86)):
+            self.setColumnWidth(column, width)
         header.moveSection(header.visualIndex(PLC_COLUMN), 1)
         self.setColumnHidden(PLC_COLUMN, True)
+        header.sectionResized.connect(self._section_resized)
         self.verticalScrollBar().valueChanged.connect(self.viewport_moved)
         self.pressed_row = self.anchor = -1
         self._end = -1
@@ -195,13 +187,30 @@ class PointTable(QTableView):
             return
         super().keyPressEvent(event)
 
+    def _fit_symbol(self):
+        if self._sizing:
+            return
+        other = sum(self.columnWidth(i) for i in range(self.model().columnCount()) if i != 1)
+        self._sizing = True
+        try:
+            self.setColumnWidth(1, max(180, self._symbol_width, self.viewport().width() - other))
+        finally:
+            self._sizing = False
+
+    def _section_resized(self, column, _previous, width):
+        if not self._sizing:
+            if column == 1:
+                self._symbol_width = width
+            else:
+                self._fit_symbol()
+
+    def setColumnHidden(self, column, hidden):
+        super().setColumnHidden(column, hidden)
+        self._fit_symbol()
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        width = self.viewport().width()
-        for column, ratio, minimum, maximum in ((0, .07, 41, 62), (2, .25, 143, 220),
-                                                  (3, .117, 62, 104), (4, .113, 55, 100),
-                                                  (5, .113, 57, 100)):
-            self.setColumnWidth(column, max(minimum, min(maximum, round(width * ratio))))
+        self._fit_symbol()
         self.viewport_moved.emit()
 
     def _preview(self, end):

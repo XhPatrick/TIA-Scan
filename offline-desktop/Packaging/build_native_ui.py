@@ -2,6 +2,7 @@
 
 import os
 import sys
+from contextlib import chdir
 from pathlib import Path
 from shutil import copy2
 from tempfile import TemporaryDirectory
@@ -31,7 +32,12 @@ def build(output):
         compiler.build_lib = str(work / "lib")
         compiler.build_temp = str(work / "obj")
         compiler.ensure_finalized()
-        compiler.run()
+        # MSVC embeds the C filename in the module. Keep it relative in distributed binaries.
+        generated = work / "c"
+        for extension in extensions:
+            extension.sources = [str(Path(path).relative_to(generated)) for path in extension.sources]
+        with chdir(generated):
+            compiler.run()
         for name, source in modules.items():
             destination = output / source.with_suffix(".pyd")
             destination.parent.mkdir(parents=True, exist_ok=True)

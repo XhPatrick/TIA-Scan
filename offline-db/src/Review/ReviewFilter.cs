@@ -46,7 +46,7 @@ internal static partial class Snapshot
         db.CreateFunction<string, bool>("review_symbol", spellings.Length == 1 ? spellings[0].Matches : MatchSpelling,
             isDeterministic: true);
         // PLC and DB names repeat across every leaf in the block.
-        string matches = $"b.id IN (SELECT id FROM {schema}.blocks WHERE review_match(plc) OR review_match('DB'||db_number))"
+        string matches = $"b.id IN (SELECT id FROM {schema}.blocks WHERE review_match(plc) OR review_match(CASE WHEN db_number=0 THEN db_name ELSE 'DB'||db_number END))"
             + " OR review_symbol(l.symbol)";
         bool wildcard = query.Contains('%');
         bool numeric = query.All(c => char.IsAsciiDigit(c) || c is '.' or '-');

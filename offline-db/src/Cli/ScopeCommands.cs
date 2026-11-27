@@ -7,7 +7,7 @@ internal sealed record ProjectScope(Dictionary<(string Plc, int Number), string?
 {
     public bool IsSubset => Blocks != null || Plc != null || StandardOnly || HmiOnly || Rules?.HasBlockRules == true;
 
-    public static ProjectScope Load(string file, bool applyToReview = false)
+    public static ProjectScope Load(string file, bool applyToReview = false, bool allowSymbolTable = false)
     {
         using var stream = File.OpenRead(file);
         using var json = JsonDocument.Parse(stream);
@@ -28,7 +28,7 @@ internal sealed record ProjectScope(Dictionary<(string Plc, int Number), string?
                 if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("plc", out var plc) ||
                     plc.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(plc.GetString()) ||
                     !item.TryGetProperty("db_number", out var number) || number.ValueKind != JsonValueKind.Number ||
-                    !number.TryGetInt32(out var value) || value < 1)
+                    !number.TryGetInt32(out var value) || value < (allowSymbolTable ? 0 : 1))
                     throw new InvalidDataException("所选数据块缺少有效 PLC 名称或 DB 编号。");
                 string? name = null;
                 if (item.TryGetProperty("db_name", out var dbName) && dbName.ValueKind != JsonValueKind.Null)
@@ -60,7 +60,7 @@ internal sealed record ProjectScope(Dictionary<(string Plc, int Number), string?
             return flag.GetBoolean();
         }
         string? selectedPlc = null;
-        if (applyToReview && root.TryGetProperty("plc", out var controller) && controller.ValueKind != JsonValueKind.Null)
+        if ((applyToReview || allowSymbolTable) && root.TryGetProperty("plc", out var controller) && controller.ValueKind != JsonValueKind.Null)
         {
             if (controller.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(controller.GetString()))
                 throw new InvalidDataException("所选 PLC 缺少有效名称。");
@@ -74,21 +74,27 @@ internal sealed record ProjectScope(Dictionary<(string Plc, int Number), string?
 
 internal static class ScopeCommands
 {
+    internal static void Read(string input, string output, string request, bool review)
+    {
+        var entry = OfflineProject.Identify(input);
+        var scope = ProjectScope.Load(request, review, allowSymbolTable: entry.Version == ClassicReader.Version);
+        Snapshot.ReadProject(entry, output, new Filters(null, null, null, null, null), scope, initializeReview: review);
+    }
+
     internal static bool TryRun(string[] args)
     {
         switch (args)
         {
             case ["scope", var project]:
-                var entry = NativeProject.Identify(project);
-                var blocks = NativeProject.Inventory(entry).OrderBy(b => b.Plc, StringComparer.Ordinal)
-                    .ThenBy(b => b.Number).Select(b => new ScopeBlock(b.Plc, b.Number, b.Name, b.Optimized,
-                        b.Folder, b.UnsupportedReason));
+                var entry = OfflineProject.Identify(project);
+                var blocks = OfflineProject.Inventory(entry).OrderBy(b => b.Plc, StringComparer.Ordinal)
+                    .ThenBy(b => b.DbNumber);
                 var scope = new ScopeResponse(entry.Name, entry.Version, false, entry.Version == V21.Version, blocks);
                 using (var output = Console.OpenStandardOutput())
                     JsonSerializer.Serialize(output, scope, CommandJson.Default.ScopeResponse);
                 return true;
             case ["read-scope", var input, var result, var request]:
-                Snapshot.ReadProject(input, result, new Filters(null, null, null, null, null), ProjectScope.Load(request));
+                Read(input, result, request, review: false);
                 return true;
             default:
                 return false;

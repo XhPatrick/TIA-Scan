@@ -37,11 +37,14 @@ internal static partial class Snapshot
         using var cmd = source.CreateCommand();
         cmd.Transaction = tx;
         string? metadataNote = HasMetadata(source, tx, "main") ? ReadHmiNote(source, tx, "main") : null;
-        cmd.CommandText = """
+        bool classic = HasClassicInfo(source, tx, "main");
+        string info = classic ? ",c.name_source,c.warning,c.layout_note" : "";
+        string join = classic ? " LEFT JOIN classic_block_info c ON c.block_id=b.id" : "";
+        cmd.CommandText = $"""
             SELECT project_name,project_version,is_subset FROM origin;
             SELECT b.plc,b.db_number,b.db_name,b.optimized,
-                   (SELECT count(*) FROM leaves l WHERE l.block_id=b.id)
-              FROM blocks b ORDER BY b.plc,b.db_number;
+                   (SELECT count(*) FROM leaves l WHERE l.block_id=b.id){info}
+              FROM blocks b{join} ORDER BY b.plc,b.db_number;
             """;
         using var reader = cmd.ExecuteReader();
         if (!reader.Read()) throw new InvalidDataException("快照缺少工程来源。");
@@ -62,6 +65,9 @@ internal static partial class Snapshot
             json.WriteString("db_name", reader.GetString(2));
             json.WriteBoolean("optimized", reader.GetBoolean(3));
             json.WriteNumber("member_count", reader.GetInt64(4));
+            if (classic && !reader.IsDBNull(5)) json.WriteString("name_source", reader.GetString(5));
+            if (classic && !reader.IsDBNull(6)) json.WriteString("unsupported_reason", reader.GetString(6));
+            if (classic && !reader.IsDBNull(7)) json.WriteString("layout_note", reader.GetString(7));
             json.WriteEndObject();
             if (json.BytesPending >= 32768) json.Flush();
         }
@@ -141,7 +147,8 @@ internal static partial class Snapshot
         if (filters.Address is { } address)
         {
             const string exact = "l.absolute_address IN ($address,'%'||$address)";
-            bool recoverable = address.EndsWith(".0", StringComparison.Ordinal) || address.Contains(".DBW", StringComparison.Ordinal);
+            bool recoverable = address.StartsWith("DB", StringComparison.Ordinal) &&
+                (address.EndsWith(".0", StringComparison.Ordinal) || address.Contains(".DBW", StringComparison.Ordinal));
             string match = recoverable
                 ? "b.db_number=CAST(substr($address,3) AS INTEGER) AND (" + exact + " OR (" + MissingAddress
                     + " AND " + RecoveredAddress + "=$address))"

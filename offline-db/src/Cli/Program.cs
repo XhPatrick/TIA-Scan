@@ -44,8 +44,7 @@ internal static class Program
                     Snapshot.InitializeReview(input, output);
                     return 0;
                 case ["review-project", var input, var output, var scope]:
-                    Snapshot.ReadProject(input, output, new Filters(null, null, null, null, null),
-                        ProjectScope.Load(scope, applyToReview: true), initializeReview: true);
+                    ScopeCommands.Read(input, output, scope, review: true);
                     return 0;
                 case ["review", var input, var request]:
                     Snapshot.Review(input, request);

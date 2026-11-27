@@ -11,9 +11,9 @@ class WorkspaceMenus:
     def __init__(self, window):
         self.labels = []
         self.table = window.points.table
-        app_menu = QMenu(window.title.app_menu)
-        window.title.app_menu.setMenu(app_menu)
-        self.file = self._menu(app_menu, "文件(&F)")
+        self.file = QMenu(window)
+        for opener in (window.project.browse, window.points.open_project):
+            opener.setMenu(self.file)
         self.open_project = self._action(self.file, "打开工程", window.project.choose_file)
         self.open_folder = self._action(self.file, "打开工程目录…", window.project.choose_folder)
         self.open_path = self._action(self.file, "输入工程路径…", window.choose_project_path)
@@ -22,10 +22,11 @@ class WorkspaceMenus:
         self.load = self._action(self.file, "加载结果…", window.choose_result, "Ctrl+O")
         self.save = self._action(self.file, "保存会话…", partial(window.write_result, "session"), "Ctrl+S")
         self.file.addSeparator()
+        self.edit_rules = self._action(self.file, "规则…", window._edit_rules)
         self.read_config = self._action(self.file, "读取配置…", partial(window.configuration, False))
         self.write_config = self._action(self.file, "保存配置…", partial(window.configuration, True))
 
-        edit = self._menu(app_menu, "编辑(&E)")
+        edit = QMenu(self.table)
         review = window.review
         self.copy_cell = self._action(edit, "复制当前单元格", self._copy_cell, "Ctrl+C", on_table=True)
         self.copy_checked = self._action(edit, "复制已勾选行", review.copy_checked, "Ctrl+Shift+C", on_table=True)
@@ -41,10 +42,6 @@ class WorkspaceMenus:
         self.table.selectionModel().currentChanged.connect(self._update_copy_cell)
         QShortcut(QKeySequence("Ctrl+F"), window).activated.connect(window.points.query.setFocus)
 
-        self.export_menu = self._menu(app_menu, "导出")
-        self.export_view = self._action(self.export_menu, "导出当前视图…", partial(window.write_result, "view"))
-        self.export_picked = self._action(self.export_menu, "导出已勾选…", partial(window.write_result, "checked"))
-        self.export_all = self._action(self.export_menu, "导出全部保留点位…", partial(window.write_result, "included"))
         for action in (self.load, self.save):
             window.addAction(action)
         for key, menu in (("Alt+F", self.file), ("Alt+E", edit), ("Alt+L", window.title.language_menu)):
@@ -52,11 +49,6 @@ class WorkspaceMenus:
             shortcut.activated.connect(partial(self._popup, window, menu))
         language.changed.connect(self.retranslate)
         self.retranslate()
-
-    def _menu(self, bar, text):
-        menu = bar.addMenu(tr(text))
-        self.labels.append((menu.setTitle, text))
-        return menu
 
     def _action(self, menu, text, callback, shortcut=None, *, on_table=False):
         action = QAction(menu)
@@ -75,15 +67,23 @@ class WorkspaceMenus:
             setter(tr(text))
 
     def _popup(self, window, menu):
-        button = window.title.locale if menu is window.title.language_menu else window.title.app_menu
-        menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
+        if menu is window.title.language_menu:
+            anchor = window.title.locale
+        elif menu is self.file:
+            anchor = window.project.browse if window.project.browse.isVisible() else window.points.open_project
+        elif self.table.isVisible():
+            anchor = self.table.horizontalHeader()
+        else:
+            return
+        if anchor.isVisible() and anchor.isEnabled():
+            menu.popup(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
     def _point_menu(self, position):
         self.table.setCurrentIndex(self.table.indexAt(position))
         menu = QMenu(self.table)
         menu.addActions([self.copy_cell, self.copy_checked])
         menu.addSeparator()
-        menu.addActions([self.select, self.clear, self.delete, self.restore, self.all_blocks])
+        menu.addActions([self.select, self.clear, self.delete, self.apply, self.restore, self.all_blocks])
         menu.exec(self.table.viewport().mapToGlobal(position))
         menu.deleteLater()
 
@@ -97,15 +97,12 @@ class WorkspaceMenus:
         self.copy_cell.setEnabled(self.select.isEnabled() and index.column() > 0 and index.data() is not None)
 
     def update(self, busy, loaded, page):
-        for action in (self.load, self.read_config, self.write_config, self.open_project, self.open_folder, self.open_path):
+        for action in (self.load, self.edit_rules, self.read_config, self.write_config, self.open_project, self.open_folder, self.open_path):
             action.setEnabled(not busy)
         for action in (self.save, self.apply, self.restore, self.all_blocks):
             action.setEnabled(loaded and not busy)
         has_matches = not busy and page.get("total", 0) > 0
         has_picks = not busy and page.get("checked_count", 0) > 0
-        self.export_view.setEnabled(has_matches)
-        self.export_picked.setEnabled(has_picks)
-        self.export_all.setEnabled(not busy and page.get("accepted", 0) > 0)
         self.select.setEnabled(has_matches)
         self._update_copy_cell()
         self.copy_checked.setEnabled(has_picks)

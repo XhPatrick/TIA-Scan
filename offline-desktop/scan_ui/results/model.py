@@ -81,12 +81,17 @@ class Points(QAbstractTableModel):
                 return Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
         if row is None:
             return None
-        if role == Qt.ItemDataRole.ToolTipRole and column in (1, 2):
+        if role == Qt.ItemDataRole.ToolTipRole:
             if column == 1:
                 return f'{row["plc"]} / {row["symbol"]}'
-            position = offset(row)
-            detail = tr("偏移 {position}", position=position) if position else ""
-            return f'{row["plc"]} / DB{row["db_number"]}' + (f" · {detail}" if detail else "")
+            if column == 2:
+                position = offset(row)
+                detail = tr("偏移 {position}", position=position) if position else ""
+                group = f'DB{row["db_number"]}' if row["db_number"] else row["db_name"]
+                parts = (f'{row["plc"]} / {group}', row["absolute_address"], detail)
+                return " · ".join(part for part in parts if part)
+            if column in (3, PLC_COLUMN):
+                return display_value(row, column)
         if role == Qt.ItemDataRole.DisplayRole:
             return display_value(row, column)
         if role == Qt.ItemDataRole.TextAlignmentRole and column in (4, 5):

@@ -59,6 +59,7 @@ internal static partial class Snapshot
     // Both export paths retain the source leaf ids. Copy only metadata whose member is present.
     private static void CopyMetadata(SqliteConnection db, SqliteTransaction tx)
     {
+        CopyClassicInfo(db, tx);
         if (!HasMetadata(db, tx, "src")) return;
         string? note = ReadHmiNote(db, tx, "src");
         if (note == null)
@@ -93,12 +94,13 @@ internal static partial class Snapshot
         Execute(db, tx, Schema);
     }
 
-    private static SqliteConnection OpenSnapshot(string path)
+    private static SqliteConnection OpenSnapshot(string path, bool projectOperands = true)
     {
         var db = Connect(Path.GetFullPath(path), SqliteOpenMode.ReadOnly);
         try
         {
             CheckFormat(db, "main");
+            if (projectOperands) OperandLeaves(db, "main");
             return db;
         }
         catch { db.Dispose(); throw; }
@@ -142,14 +144,19 @@ internal static partial class Snapshot
             {
                 write(db);
                 using var cmd = db.CreateCommand();
+                // Leaves are immutable once published. Older readers ignore this format-1 metadata table.
+                cmd.CommandText = "CREATE TABLE IF NOT EXISTS main.db_operand_policy_v1 (version INTEGER PRIMARY KEY)";
+                cmd.ExecuteNonQuery();
                 cmd.CommandText = """
-                    SELECT project_name,project_version,is_subset,(SELECT count(*) FROM blocks),
-                           (SELECT count(*) FROM leaves) FROM origin
+                    SELECT project_name,project_version,is_subset,(SELECT count(*) FROM blocks WHERE db_number<>0),
+                           (SELECT count(*) FROM leaves),(SELECT count(*) FROM blocks WHERE db_number=0) FROM origin
                     """;
                 using var row = cmd.ExecuteReader();
                 if (!row.Read()) throw new InvalidDataException("快照缺少工程来源。");
-                string scope = row.GetBoolean(2) ? "所选范围" : "整个工程的 DB 范围";
-                summary = $"{row.GetString(0)}（{row.GetString(1)}），{scope}，{row.GetInt64(3)} 个 DB，{row.GetInt64(4)} 个成员";
+                string scope = row.GetBoolean(2) ? "所选范围" :
+                    row.GetString(1) == ClassicReader.Version ? "整个工程" : "整个工程的 DB 范围";
+                string tables = row.GetInt64(5) == 0 ? "" : $"，{row.GetInt64(5)} 个全局符号表";
+                summary = $"{row.GetString(0)}（{row.GetString(1)}），{scope}，{row.GetInt64(3)} 个 DB{tables}，{row.GetInt64(4)} 个成员";
             }
             File.Move(tmp, target);
             Console.Error.WriteLine($"已保存 {target}，{summary}。");

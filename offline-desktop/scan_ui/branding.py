@@ -8,12 +8,13 @@ from .theme import button
 
 
 PRODUCT = "Mingcedar Scan"
+VERSION = Path(__file__).with_name("VERSION").read_text(encoding="utf-8").strip()
 COPYRIGHT = "Copyright (c) 2026 MingXu. All rights reserved."
 WEBSITE = "https://hqxsys.com/"
 
 
 def website_link():
-    label = QLabel(f'<a href="{WEBSITE}" style="color:#155d70;">hqxsys.com</a>')
+    label = QLabel(f'<a href="{WEBSITE}" style="color:#355fc0;">hqxsys.com</a>')
     label.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse |
                                   Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
     label.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -23,13 +24,13 @@ def website_link():
 
 
 class BrandFooter(QFrame):
-    def __init__(self):
+    def __init__(self, status):
         super().__init__()
         self.setObjectName("brandFooter")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 1, 23, 1)
+        layout.setContentsMargins(16, 3, 23, 3)
         layout.setSpacing(12)
-        layout.addStretch()
+        layout.addWidget(status, 1)
         layout.addWidget(QLabel(COPYRIGHT))
         layout.addWidget(website_link())
 
@@ -54,14 +55,13 @@ class AboutDialog(QDialog):
         title = QLabel(PRODUCT)
         title.setObjectName("aboutProduct")
         names.addWidget(title)
-        version = Path(__file__).with_name("VERSION").read_text(encoding="utf-8").strip()
-        owner = QLabel(f"{version} · HQ XSYS")
+        owner = QLabel(f"{VERSION} · HQ XSYS")
         owner.setProperty("role", "caption")
         names.addWidget(owner)
         heading.addLayout(names)
         heading.addStretch()
         layout.addLayout(heading)
-        layout.addWidget(QLabel(tr("离线扫描、筛选和导出博图工程中的 PLC 点位。")))
+        layout.addWidget(QLabel(tr("离线扫描、筛选和导出 TIA Portal 和 STEP 7 Classic 工程中的 PLC 点位。")))
         copyright_label = QLabel(COPYRIGHT)
         copyright_label.setProperty("role", "caption")
         layout.addWidget(copyright_label)

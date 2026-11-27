@@ -10,7 +10,7 @@ namespace Ss.OfflineDb;
 internal static partial class Snapshot
 {
     public static void ReadProject(string input, string output, Filters filter, ProjectScope? scope = null,
-        bool initializeReview = false) => ReadProject(NativeProject.Identify(input), output, filter, scope, initializeReview);
+        bool initializeReview = false) => ReadProject(OfflineProject.Identify(input), output, filter, scope, initializeReview);
 
     internal static void ReadProject(ProjectEntry origin, string output, Filters filter, ProjectScope? scope = null,
         bool initializeReview = false)
@@ -36,11 +36,18 @@ internal static partial class Snapshot
                 "$p", "$n", "$b", "$o");
             using var addLeaf = Prepare(destination, tx,
                 "INSERT INTO leaves VALUES($b,$s,$p,$y,$t,$l,$a,$v)", "$b","$s","$p","$y","$t","$l","$a","$v");
-            foreach (var block in NativeProject.Open(origin, filter.Db, scope?.Plc ?? filter.Plc, scope, readAccess))
+            using var addClassic = origin.Version == ClassicReader.Version ? PrepareClassicInfo(destination, tx) : null;
+            foreach (var block in OfflineProject.Read(origin, filter, scope, readAccess))
             {
                 Bind(addBlock, block.Plc, block.Number, block.Name, block.Optimized);
                 long id = (long)addBlock.ExecuteScalar()!;
-                foreach (var row in DbDecoder.Read(block))
+                if (addClassic != null)
+                {
+                    Bind(addClassic, id, block.NameSource, block.Warning, block.LayoutNote);
+                    addClassic.ExecuteNonQuery();
+                    if (block.Warning != null) Console.Error.WriteLine($"{block.Plc} DB{block.Number}: {block.Warning}");
+                }
+                foreach (var row in block.Members)
                 {
                     if (readAccess && row.HmiAccessible != true)
                     {
@@ -75,14 +82,14 @@ internal static partial class Snapshot
 
     private static void CopySnapshot(string input, SqliteConnection destination)
     {
-        using var source = OpenSnapshot(input);
+        using var source = OpenSnapshot(input, projectOperands: false);
         using var inspect = source.CreateCommand();
         inspect.CommandText = """
             SELECT EXISTS(SELECT 1 FROM pragma_table_info('review_rows') WHERE name='scan_ms')
                 OR EXISTS(SELECT 1 FROM pragma_table_info('member_metadata') WHERE name='comment')
                 OR EXISTS(SELECT 1 FROM leaves WHERE absolute_address >= '%DB' AND absolute_address < '%DC')
             """;
-        if ((long)inspect.ExecuteScalar()! == 0)
+        if ((long)inspect.ExecuteScalar()! == 0 && OperandLeaves(source, "main") == "main.leaves")
         {
             source.BackupDatabase(destination);
             RestoreAddresses(destination);
@@ -96,11 +103,12 @@ internal static partial class Snapshot
         attach.ExecuteNonQuery();
         using var tx = destination.BeginTransaction(deferred: true);
         Initialize(destination, tx);
+        string leaves = OperandLeaves(destination, "src", tx);
         Execute(destination, tx, $"""
             INSERT INTO main.origin SELECT project_name,project_version,read_db,is_subset FROM src.origin;
             INSERT INTO main.blocks SELECT id,plc,db_number,db_name,optimized FROM src.blocks;
             INSERT INTO main.leaves(rowid,block_id,section,path,symbol,data_type,layout_bit,absolute_address,address_status)
-                SELECT {StoredLeaves} FROM src.leaves l JOIN src.blocks b ON b.id=l.block_id;
+                SELECT {StoredLeaves} FROM {leaves} l JOIN src.blocks b ON b.id=l.block_id;
             """);
         using var state = Prepare(destination, tx,
             "SELECT EXISTS(SELECT 1 FROM src.sqlite_master WHERE type='table' AND name='review_rows')");
@@ -112,7 +120,8 @@ internal static partial class Snapshot
             string bands = (long)hasDeadband.ExecuteScalar()! != 0 ? "deadband,original_deadband" : "0,0";
             Execute(destination, tx, $"""
                 INSERT INTO main.review_rows(id,active,picked,alarm,trend,original_alarm,original_trend,deadband,original_deadband)
-                    SELECT id,active,picked,alarm,trend,original_alarm,original_trend,{bands} FROM src.review_rows;
+                    SELECT r.id,active,picked,alarm,trend,original_alarm,original_trend,{bands} FROM src.review_rows r
+                    JOIN main.leaves l ON l.rowid=r.id;
                 INSERT INTO main.review_profile(id,settings) SELECT id,settings FROM src.review_profile;
                 """);
         }
@@ -145,7 +154,8 @@ internal static partial class Snapshot
             copy.Transaction = tx;
             string where = Where(copy, filters);
             // A block-only filter includes empty DBs within its scope.
-            const string members = "src.blocks b JOIN src.leaves l ON l.block_id=b.id";
+            string leaves = OperandLeaves(destination, "src", tx);
+            string members = $"src.blocks b JOIN {leaves} l ON l.block_id=b.id";
             string blocks = filters.ByMember ? members : "src.blocks b";
             copy.CommandText = $"""
                 INSERT INTO main.origin SELECT project_name,project_version,read_db,1 FROM src.origin;

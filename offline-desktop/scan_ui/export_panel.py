@@ -38,9 +38,9 @@ class ExportPanel(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("exportPanel")
-        self.setMinimumWidth(248)
+        self.setMinimumWidth(222)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(27, 17, 23, 20)
+        layout.setContentsMargins(15, 14, 15, 14)
         layout.setSpacing(0)
 
         header = QHBoxLayout()
@@ -51,15 +51,15 @@ class ExportPanel(QFrame):
         self.close_button.setFixedSize(28, 28)
         header.addWidget(self.close_button)
         layout.addLayout(header)
-        layout.addSpacing(24)
+        layout.addSpacing(16)
 
         preview_area = QWidget()
-        preview_area.setFixedHeight(88)
+        preview_area.setFixedHeight(70)
         preview = QHBoxLayout(preview_area)
         preview.setContentsMargins(0, 0, 0, 0)
-        preview.setSpacing(17)
+        preview.setSpacing(10)
         self.picture = QLabel()
-        self.picture.setFixedSize(72, 88)
+        self.picture.setFixedSize(52, 64)
         preview.addWidget(self.picture)
         details = QVBoxLayout()
         details.setSpacing(2)
@@ -74,7 +74,7 @@ class ExportPanel(QFrame):
         details.addStretch()
         preview.addLayout(details, 1)
         layout.addWidget(preview_area)
-        layout.addSpacing(22)
+        layout.addSpacing(14)
 
         self.scope = ExportChoice()
         for key, label, _ in SCOPES:
@@ -94,7 +94,7 @@ class ExportPanel(QFrame):
             row.setContentsMargins(5, 0, 0, 0)
             label.setBuddy(combo)
             combo.setObjectName("exportChoice")
-            combo.setFixedHeight(46)
+            combo.setFixedHeight(36)
             row.addWidget(label)
             row.addStretch()
             row.addWidget(combo)
@@ -103,12 +103,11 @@ class ExportPanel(QFrame):
         divider.setObjectName("divider")
         divider.setFixedHeight(1)
         layout.addWidget(divider)
-        layout.addSpacing(25)
+        layout.addSpacing(16)
 
         self.submit = button("导出…", "primary", "export")
         self.submit.setObjectName("exportSubmit")
-        self.submit.setMinimumWidth(188)
-        layout.addWidget(self.submit, alignment=Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self.submit)
         layout.addStretch()
         self.page = {}
         self.busy = False
@@ -139,7 +138,7 @@ class ExportPanel(QFrame):
             picture = QPixmap(str(asset("spreadsheet.png"))).scaled(
                 self.picture.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         else:
-            picture = icon("file", "#155d70").pixmap(64, 75)
+            picture = icon("file", "#355fc0").pixmap(64, 75)
         self.picture.setPixmap(picture)
         self.description.setText(tr(FORMAT_LABELS[suffix]))
         self.suffix.setText(suffix)

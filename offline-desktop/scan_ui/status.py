@@ -14,17 +14,17 @@ class StatusBar(QFrame):
         layout.setSpacing(9)
         self.dot = QFrame()
         self.dot.setObjectName("statusDot")
-        self.dot.setFixedSize(10, 10)
+        self.dot.setFixedSize(7, 7)
         layout.addWidget(self.dot)
+        self.version = QLabel()
+        self.version.setProperty("role", "caption")
+        layout.addWidget(self.version)
         self.label = QLabel()
         self.label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(self.label, 1)
         self.cancel = button("取消", "flat")
         layout.addWidget(self.cancel)
         self.cancel.hide()
-        self.version = QLabel()
-        self.version.setProperty("role", "caption")
-        layout.addWidget(self.version)
         language.changed.connect(self._refresh)
         self._refresh()
 
@@ -35,6 +35,7 @@ class StatusBar(QFrame):
             if parts and parts[0] != "0":
                 version += "." + parts[0]
         self.version.setText(version or "")
+        self.version.setVisible(bool(version))
 
     def report(self, text, **values):
         self.message = text, values

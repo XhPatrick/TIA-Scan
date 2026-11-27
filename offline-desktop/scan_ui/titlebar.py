@@ -3,7 +3,7 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy
 
-from .branding import AboutDialog, PRODUCT
+from .branding import AboutDialog, PRODUCT, VERSION
 from .graphics import icon
 from .i18n import LANGUAGES, LanguageMenu, language, tr
 
@@ -23,27 +23,30 @@ class TitleBar(QFrame):
         super().__init__()
         self.workspace = window
         self.setObjectName("titleBar")
-        self.setFixedHeight(52)
+        self.setFixedHeight(47)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(24, 0, 6, 0)
-        layout.setSpacing(12)
+        layout.setContentsMargins(14, 0, 4, 0)
+        layout.setSpacing(6)
 
         self.brand = QPushButton(PRODUCT)
         self.brand.setObjectName("brandButton")
         self.brand.setIcon(window.windowIcon())
-        self.brand.setIconSize(QSize(26, 26))
+        self.brand.setIconSize(QSize(28, 28))
         self.brand.clicked.connect(self.show_about)
         layout.addWidget(self.brand)
+        version = QLabel("v" + VERSION)
+        version.setObjectName("releaseVersion")
+        layout.addWidget(version, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        divider = QFrame()
-        divider.setObjectName("titleDivider")
-        divider.setFixedSize(1, 26)
-        layout.addSpacing(24)
-        layout.addWidget(divider)
+        self.divider = QFrame()
+        self.divider.setObjectName("titleDivider")
+        self.divider.setFixedSize(1, 20)
         layout.addSpacing(10)
+        layout.addWidget(self.divider)
+        layout.addSpacing(6)
 
         self.file_icon = QLabel()
-        self.file_icon.setPixmap(icon("file").pixmap(19, 19))
+        self.file_icon.setPixmap(icon("file", "#66758c").pixmap(16, 16))
         layout.addWidget(self.file_icon)
         self.file = QLabel()
         self.file.setObjectName("projectName")
@@ -53,20 +56,16 @@ class TitleBar(QFrame):
         self.filename = ""
         self.set_project("")
 
-        self.app_menu = QPushButton()
-        self.app_menu.setObjectName("commandMenu")
-        self.app_menu.setProperty("role", "flat")
-        layout.addWidget(self.app_menu)
         self.locale = QPushButton()
         self.locale.setObjectName("locale")
-        self.locale.setIcon(icon("globe"))
-        self.locale.setIconSize(QSize(18, 18))
+        self.locale.setIcon(icon("globe", "#617086"))
+        self.locale.setIconSize(QSize(16, 16))
         self.language_menu = CaptionLanguageMenu(self.locale)
         self.language_menu.setObjectName("languageMenu")
         self.language_menu.setMinimumWidth(202)
         self.locale.setMenu(self.language_menu)
         layout.addWidget(self.locale)
-        layout.addSpacing(24)
+        layout.addSpacing(8)
 
         self.minimize = self._window_button("minimize", window.showMinimized)
         self.maximize = self._window_button("maximize", self.toggle_maximized)
@@ -80,14 +79,15 @@ class TitleBar(QFrame):
     def _window_button(self, graphic, action):
         control = QPushButton()
         control.setObjectName("windowControl")
-        control.setIcon(icon(graphic))
-        control.setIconSize(QSize(17, 17))
-        control.setFixedSize(44, 42)
+        control.setIcon(icon(graphic, "#536073"))
+        control.setIconSize(QSize(15, 15))
+        control.setFixedSize(36, 31)
         control.clicked.connect(action)
         return control
 
     def set_project(self, path, name=None):
         self.filename = name or (Path(path).name if path else "")
+        self.divider.setVisible(bool(self.filename))
         self.file_icon.setVisible(bool(self.filename))
         self.file.setToolTip(str(path))
         self._elide()
@@ -108,9 +108,7 @@ class TitleBar(QFrame):
     def retranslate(self):
         self.brand.setAccessibleName(tr("关于 Mingcedar Scan"))
         self.brand.setToolTip(tr("关于 Mingcedar Scan"))
-        self.app_menu.setText(tr("菜单"))
-        self.app_menu.setToolTip(tr("应用菜单"))
-        self.locale.setText(LANGUAGES[language.code])
+        self.locale.setText(LANGUAGES[language.code] + "  ▾")
         self.locale.setAccessibleName(tr("界面语言"))
         self.minimize.setAccessibleName(tr("最小化"))
         self.close_button.setAccessibleName(tr("关闭"))
@@ -118,7 +116,7 @@ class TitleBar(QFrame):
 
     def sync_window_state(self):
         maximized = self.workspace.isMaximized()
-        self.maximize.setIcon(icon("restore" if maximized else "maximize"))
+        self.maximize.setIcon(icon("restore" if maximized else "maximize", "#536073"))
         self.maximize.setAccessibleName(tr("还原窗口" if maximized else "最大化"))
 
     def toggle_maximized(self):

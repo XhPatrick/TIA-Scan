@@ -9,7 +9,8 @@ from PySide6.QtWidgets import (
 
 from ..graphics import icon
 from ..i18n import language, tr
-from ..theme import button
+from ..theme import OpenProjectButton, button
+from .activity import ScanActivity
 from .filters import FIELDS, FilterPanel
 from .model import Points
 from .view import PointTable
@@ -24,10 +25,10 @@ class EmptyTagsIcon(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#edf5f4"))
+        painter.setBrush(QColor("#edf1f9"))
         painter.drawEllipse(QRectF(5, 3, 70, 70))
 
-        outline = QPen(QColor("#58909a"), 1.6)
+        outline = QPen(QColor("#7790b6"), 1.6)
         outline.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(outline)
         painter.setBrush(Qt.GlobalColor.white)
@@ -36,17 +37,17 @@ class EmptyTagsIcon(QWidget):
 
         painter.setPen(Qt.PenStyle.NoPen)
         for y, width in ((33, 17), (40, 11)):
-            painter.setBrush(QColor("#65a0a3"))
+            painter.setBrush(QColor("#7494bd"))
             painter.drawRoundedRect(QRectF(22, y, 4, 4), 1, 1)
-            painter.setBrush(QColor("#c3d9d9"))
+            painter.setBrush(QColor("#cbd7e9"))
             painter.drawRoundedRect(QRectF(30, y + 1, width, 2), 1, 1)
 
-        handle = QPen(QColor("#246577"), 3)
+        handle = QPen(QColor("#5475a5"), 3)
         handle.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(handle)
         painter.drawLine(QPointF(60, 54), QPointF(67, 61))
-        painter.setPen(QPen(QColor("#246577"), 2))
-        painter.setBrush(QColor("#e5f2f2"))
+        painter.setPen(QPen(QColor("#5475a5"), 2))
+        painter.setBrush(QColor("#e5edf9"))
         painter.drawEllipse(QRectF(44, 38, 19, 19))
         painter.end()
 
@@ -56,17 +57,28 @@ class ResultsPanel(QFrame):
         super().__init__()
         self.setObjectName("canvas")
         self.setMinimumWidth(368)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(25, 17, 22, 18)
-        layout.setSpacing(14)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.screens = QStackedWidget()
+        outer.addWidget(self.screens)
+        self.welcome = self._welcome()
+        self.screens.addWidget(self.welcome)
+        self.busy_page = ScanActivity()
+        self.screens.addWidget(self.busy_page)
+        self.results = QWidget()
+        self.screens.addWidget(self.results)
+        layout = QVBoxLayout(self.results)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(9)
 
         self.breadcrumb = QLabel()
         self.breadcrumb.setObjectName("breadcrumb")
         self.breadcrumb.setTextFormat(Qt.TextFormat.RichText)
         self.breadcrumb.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.breadcrumb.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.breadcrumb)
         toolbar = QHBoxLayout()
-        toolbar.setSpacing(14)
+        toolbar.setSpacing(7)
         self.query = QLineEdit()
         self.query.setObjectName("pointSearch")
         self.query.setClearButtonEnabled(True)
@@ -90,7 +102,8 @@ class ResultsPanel(QFrame):
         self.rules = button("规则", "flat", "rules")
         self.filters = button("筛选", "flat", "filter")
         self.filters.setCheckable(True)
-        self.export = button("导出…", "flat", "export")
+        self.export = button("导出…", "primary", "export")
+        self.export.setObjectName("toolbarExport")
         toolbar.addWidget(self.filters)
         separator = QFrame()
         separator.setObjectName("titleDivider")
@@ -118,7 +131,6 @@ class ResultsPanel(QFrame):
         self.content.addWidget(self.empty)
         self.content.addWidget(self.table)
         layout.addWidget(self.content, 1)
-        layout.addSpacing(18)
 
         separator = QFrame()
         separator.setObjectName("divider")
@@ -133,11 +145,29 @@ class ResultsPanel(QFrame):
         self.selected_only.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         footer.addWidget(self.selected_only)
         layout.addLayout(footer)
-        layout.addSpacing(9)
         self.page, self.only_checked, self.conditions = None, False, {}
         self.block = None
         language.changed.connect(self._retranslate)
         self._retranslate()
+
+    def _welcome(self):
+        page = QWidget()
+        page.setObjectName("openActions")
+        actions = QHBoxLayout(page)
+        actions.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        actions.setSpacing(10)
+        self.open_project = OpenProjectButton(primary=True)
+        self.open_result = button("加载结果…", "neutral", "file")
+        actions.addWidget(self.open_project)
+        actions.addWidget(self.open_result)
+        return page
+
+    def show_activity(self, stage, path):
+        if path:
+            self.busy_page.set_stage(stage, path)
+            self.screens.setCurrentWidget(self.busy_page)
+        else:
+            self.screens.setCurrentWidget(self.results if self.page is not None else self.welcome)
 
     def show_filters(self, visible):
         self.filter_panel.setVisible(visible)
@@ -150,15 +180,24 @@ class ResultsPanel(QFrame):
     def _breadcrumb(self):
         count = self.page["total"] if self.page is not None else None
         title = ""
+        detail = ""
         if self.block:
             block = self.block
-            title = (f'{escape(block["plc"])} &nbsp;/&nbsp; {tr("程序块")} &nbsp;/&nbsp; '
-                     f'DB{block["db_number"]} &nbsp;<b style="color:#172428;font-size:16px">{escape(block["db_name"])}</b>')
+            identifier = f'DB{block["db_number"]}' if block["db_number"] else ""
+            detail = " / ".join(part for part in (block["plc"], identifier, block["db_name"]) if part)
+            title = f'<b style="color:#263347;font-size:17px">{escape(block["db_name"])}</b>'
+            context = " / ".join(part for part in (identifier, block["plc"]) if part)
+            if context:
+                title += f' &nbsp;·&nbsp; {escape(context)}'
+        elif count is not None:
+            label = tr("筛选结果") if self.only_checked or self.conditions or self.query.text().strip() else tr("全部点位")
+            title = f'<b style="color:#263347;font-size:17px">{label}</b>'
         if count is not None:
             if title:
                 title += " &nbsp;·&nbsp; "
             title += tr("{count} 个点位", count=f"{count:,}")
         self.breadcrumb.setText(title)
+        self.breadcrumb.setToolTip(detail)
         self.breadcrumb.setVisible(bool(title))
 
     def set_query(self, text):
@@ -173,11 +212,10 @@ class ResultsPanel(QFrame):
         self.count.setAccessibleName(tr("点位统计"))
         self.table.setAccessibleName(tr("DB 点位表"))
         self.selected_only.setText(tr("只看已选"))
+        self.welcome.setAccessibleDescription(tr("将工程文件或文件夹拖到此处，即可查看 DB 和点位。"))
         self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.model.columnCount() - 1)
         self._breadcrumb()
-        if self.page is None:
-            self.empty_message.setText(tr("尚无点位"))
-        else:
+        if self.page is not None:
             self.show_page(self.page, self.only_checked, self.conditions)
 
     def show_page(self, page, only_checked, conditions):
@@ -191,6 +229,8 @@ class ResultsPanel(QFrame):
         filter_count = sum(key in conditions for key in FIELDS)
         self.filters.setText(tr("筛选 · {count}", count=filter_count) if filter_count else tr("筛选"))
         self.selected_only.setChecked(only_checked)
+        if self.screens.currentWidget() is not self.busy_page:
+            self.screens.setCurrentWidget(self.results)
         self.content.setCurrentWidget(self.table if page["total"] else self.empty)
         self.empty_message.setText(tr("没有符合条件的已选点位") if only_checked else tr("没有匹配的点位"))
         self.table.set_header_state(page["matched_checked"], page["total"])

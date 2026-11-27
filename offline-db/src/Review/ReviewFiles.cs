@@ -48,7 +48,8 @@ internal static class ReviewFiles
         return
         [
             row.GetString(0), row.GetString(5), row.IsDBNull(8) ? "" : row.GetString(8),
-            "DB" + row.GetInt32(1).ToString(CultureInfo.InvariantCulture), (bit / 8)?.ToString(CultureInfo.InvariantCulture) ?? "",
+            row.GetInt32(1) == 0 ? "" : "DB" + row.GetInt32(1).ToString(CultureInfo.InvariantCulture),
+            (bit / 8)?.ToString(CultureInfo.InvariantCulture) ?? "",
             type.Equals("Bool", StringComparison.OrdinalIgnoreCase) ? (bit % 8)?.ToString(CultureInfo.InvariantCulture) ?? "" : "",
             type, row.GetBoolean(12) ? "T" : "F", row.GetBoolean(13) ? "T" : "F",
             row.GetString(9), "", "", row.GetDouble(14).ToString("R", CultureInfo.InvariantCulture)

@@ -9,13 +9,13 @@ internal static class DesktopProjectCommands
         switch (args)
         {
             case ["identify-project", var input]:
-                var entry = NativeProject.IdentifyForDesktop(input);
+                var entry = OfflineProject.Identify(input, desktop: true);
                 var identity = new ProjectIdentity(entry.Path, entry.Name, entry.Version,
-                    NativeProject.CanScanDesktop(entry.Version), entry.Version == V21.Version);
+                    entry.Version == ClassicReader.Version || NativeProject.CanScanDesktop(entry.Version), entry.Version == V21.Version);
                 Console.WriteLine(JsonSerializer.Serialize(identity, CommandJson.Default.ProjectIdentity));
                 return true;
             case ["project-plcs", var project]:
-                var controllers = NativeProject.ControllerNames(NativeProject.Identify(project));
+                var controllers = OfflineProject.Controllers(OfflineProject.Identify(project));
                 Console.WriteLine(JsonSerializer.Serialize(controllers, CommandJson.Default.StringArray));
                 return true;
             default:

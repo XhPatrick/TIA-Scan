@@ -91,8 +91,9 @@ internal static partial class Snapshot
         var request = ParseReviewRequest(File.ReadAllText(requestPath));
         using var db = Connect(Path.GetFullPath(input), ReadOnlyAction(request) ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite);
         CheckFormat(db, "main");
+        bool oldOperands = OperandLeaves(db, "main") == "temp.leaves";
         var response = new ArrayBufferWriter<byte>();
-        RunReview(db, request, response);
+        RunReview(db, request, response, oldOperands);
         using var output = Console.OpenStandardOutput();
         output.Write(response.WrittenSpan);
     }
@@ -101,6 +102,7 @@ internal static partial class Snapshot
     {
         using var db = Connect(Path.GetFullPath(input), SqliteOpenMode.ReadWrite);
         CheckFormat(db, "main");
+        bool oldOperands = OperandLeaves(db, "main") == "temp.leaves";
         using var requests = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
         using var output = Console.OpenStandardOutput();
         var response = new ArrayBufferWriter<byte>();
@@ -109,7 +111,7 @@ internal static partial class Snapshot
             response.Clear();
             try
             {
-                RunReview(db, ParseReviewRequest(line), response);
+                RunReview(db, ParseReviewRequest(line), response, oldOperands);
                 output.Write(response.WrittenSpan);
             }
             catch (Exception error) when (Program.IsRequestError(error))
@@ -132,12 +134,13 @@ internal static partial class Snapshot
 
     private static bool ReadOnlyAction(ReviewRequest request) => request.Action is "page" or "window" or "types";
 
-    private static void RunReview(SqliteConnection db, ReviewRequest request, ArrayBufferWriter<byte> response)
+    private static void RunReview(SqliteConnection db, ReviewRequest request, ArrayBufferWriter<byte> response,
+        bool oldOperands)
     {
         using var tx = db.BeginTransaction(deferred: ReadOnlyAction(request));
         if (request.Action == "pick_ids")
         {
-            PickIds(db, tx, request.Ids ?? throw new ArgumentException("缺少点位编号。"), request.Picked);
+            PickIds(db, tx, request.Ids ?? throw new ArgumentException("缺少点位编号。"), request.Picked, oldOperands);
             tx.Commit();
             response.Write("{}"u8);
             return;
@@ -173,7 +176,7 @@ internal static partial class Snapshot
             case "pick":
                 var ids = request.Ids is { Length: > 0 } ? request.Ids : [request.Id];
                 if (ids.Length > 200) throw new ArgumentException("每次最多勾选 200 个指定点位。");
-                PickIds(db, tx, ids, request.Picked);
+                PickIds(db, tx, ids, request.Picked, oldOperands);
                 break;
             case "pick_range":
                 if (request.RangeStart is not int start || request.RangeEnd is not int end || start < 0 || end < start)
@@ -204,6 +207,7 @@ internal static partial class Snapshot
             using var cmd = db.CreateCommand();
             cmd.Transaction = tx;
             cmd.CommandText = "SELECT count(*),total(alarm),total(trend),total(picked) FROM review_rows WHERE active=1";
+            if (oldOperands) cmd.CommandText += " AND id NOT IN (SELECT id FROM temp.operand_changes WHERE excluded=1)";
             long accepted, checkedCount;
             using (var counts = cmd.ExecuteReader())
             {
@@ -234,9 +238,10 @@ internal static partial class Snapshot
         tx.Commit();
     }
 
-    private static void PickIds(SqliteConnection db, SqliteTransaction tx, long[] ids, bool picked)
+    private static void PickIds(SqliteConnection db, SqliteTransaction tx, long[] ids, bool picked, bool oldOperands)
     {
-        using var pick = Prepare(db, tx, "UPDATE review_rows SET picked=$picked WHERE id=$id AND active=1", "$picked", "$id");
+        string visible = oldOperands ? " AND id NOT IN (SELECT id FROM temp.operand_changes WHERE excluded=1)" : "";
+        using var pick = Prepare(db, tx, "UPDATE review_rows SET picked=$picked WHERE id=$id AND active=1" + visible, "$picked", "$id");
         foreach (long id in ids)
         {
             Bind(pick, picked, id);
