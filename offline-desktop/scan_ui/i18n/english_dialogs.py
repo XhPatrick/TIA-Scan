@@ -1,0 +1,52 @@
+DIALOGS = {
+    "选择 PLC": "Select PLC",
+    "选择一台 PLC 进行扫描": "Choose one PLC to scan",
+    "项目树范围": "Project tree",
+    "选择 PLC、程序组或 DB": "Select a PLC, program group or DB",
+    "{count} 个工艺 DB 暂不可读": "Unavailable technology DBs: {count}",
+    "使用默认范围": "Use default scope",
+    "应用范围": "Apply selection",
+    "优化": "Optimized",
+    "未支持": "Unsupported",
+    "规则": "Rules",
+    "符号关键词": "Symbol keywords",
+    "匹配关键词": "Match keywords",
+    "排除关键词": "Exclude keywords",
+    "Bool 关键词": "Bool keywords",
+    "加载规则…": "Load rules…",
+    "应用": "Apply",
+    "标记支持的模拟量": "Mark supported analog tags",
+    "建议每行一条，也可用英文逗号或分号分隔。关键词按包含匹配，忽略大小写。":
+        "Use one entry per line, or separate entries with commas or semicolons. Keywords match any part of a name, ignoring case.",
+    "DB 和关键词都填写时须同时命中。留空的字段不限。":
+        "If both fields have entries, both must match. Blank fields add no restriction.",
+    "任一条件命中即排除。排除优先于保留。":
+        "Exclude tags that match either condition. Exclusion takes precedence.",
+    "只有命中关键词的 Bool 点位会标记为报警。":
+        "Only Bool tags that match a keyword are marked as alarms.",
+    "Bool 按关键词标记。模拟量可单独启用，排除关键词对两者都生效。":
+        "Match Bool tags by keyword. Analog tags can be enabled separately. Exclusions apply to both.",
+    "保留和排除均未设条件，保留扫描范围内的点位":
+        "No include or exclude conditions. Keep the tags in the scan scope.",
+    "按保留和排除规则限定点位": "Limit tags using the include and exclude rules",
+    "模拟量趋势开关须为布尔值。": "The analog trend option must be true or false.",
+    "保留": "Include",
+    "排除": "Exclude",
+    "DB 编号": "DB numbers",
+    "保存规则…": "Save rules…",
+    "启用{group}规则": "Enable {group} rules",
+    "{group}规则 {field}": "{group} rules: {field}",
+    "模拟量死区": "Analog deadband",
+    "读取规则": "Load rules",
+    "规则 (*.json)": "Rules (*.json)",
+    "保存规则": "Save rules",
+    "请选择规则文件。": "Choose a rules file.",
+    "请选择规则 JSON 文件。": "Choose a rules JSON file.",
+    "规则文件的条件须为文本列表。": "Rule conditions must be lists of text values.",
+    "DB 范围无效：{value}": "Invalid DB range: {value}",
+    "模拟量死区应在 0 到 1000 之间。": "Enter an analog deadband between 0 and 1000.",
+    "项目树中的 DB 无效：{item}": "Invalid DB in project tree: {item}",
+    "请选择扫描配置。": "Choose a scan configuration file.",
+    "此配置包含独立 PLC 或分组条件，请在项目树中选择 DB 后保存新配置。":
+        "This configuration contains PLC or group filters. Select DBs in the project tree and save a new configuration.",
+}

@@ -1,0 +1,11 @@
+.NET Native AOT runtime — Copyright (c) .NET Foundation and Contributors. MIT. See dotnet-LICENSE.txt and dotnet-THIRD-PARTY-NOTICES.txt.
+Microsoft.Data.Sqlite 10.0.13 — Copyright (c) Microsoft Corporation. MIT. See Microsoft.Data.Sqlite-MIT.txt.
+SQLitePCLRaw 2.1.13 — Copyright 2014-2024 SourceGear, LLC. Apache License, Version 2.0. See Apache-2.0.txt.
+SQLite — public domain. https://www.sqlite.org/copyright.html
+
+Qt 6 and Qt for Python are distributed under LGPL-3.0.
+See Qt/NOTICE.txt for the license and corresponding source.
+The bundled Python runtime is distributed under the PSF license.
+See Python-LICENSE.txt.
+PyInstaller bootloader — see PyInstaller.txt for its license and bootloader exception.
+Windows extension builds linked with the MinGW-w64 runtime include its notice in MinGW-w64.txt.
