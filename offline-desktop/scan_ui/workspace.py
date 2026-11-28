@@ -117,7 +117,7 @@ class Workspace(QMainWindow):
 
     def _cancel(self):
         if self.job and self.cancellable:
-            self.status.report("正在取消…")
+            self.status.report("正在取消")
             if self.job.on_cancel:
                 self.job.on_cancel()
             self.job.cancel()
@@ -245,7 +245,7 @@ class Workspace(QMainWindow):
         self.status.cancel.setEnabled(can_cancel)
         self.points.busy_page.cancel.setEnabled(can_cancel)
         stage = self.job.stage if self.job is not None else ""
-        self.points.show_activity("正在取消…" if cancelling else stage, activity_path)
+        self.points.show_activity("正在取消" if cancelling else stage, activity_path)
 
     def _set_project_path(self, path):
         if path == self.project_path:
@@ -287,7 +287,7 @@ class Workspace(QMainWindow):
                 after(identity)
 
         self.perform(lambda job: self.engine.json(job, "identify-project", path), identified,
-                     "正在识别工程…", cancellable=True, activity_path=path)
+                     "正在识别工程", cancellable=True, activity_path=path)
 
     def open_path(self, path):
         if Path(path).suffix.lower() == ".sqlite" and not Path(path).is_dir():
@@ -313,7 +313,7 @@ class Workspace(QMainWindow):
                 dialog.deleteLater()
 
         self.perform(lambda job: self.engine.json(job, "project-plcs", identity["path"]), choose,
-                     "正在识别 PLC…", cancellable=True, activity_path=identity["path"])
+                     "正在识别 PLC", cancellable=True, activity_path=identity["path"])
 
     def _open_project(self, identity, plc=None):
         blocks = self.blocks
@@ -340,7 +340,7 @@ class Workspace(QMainWindow):
             self.status.report(self.ready_status)
 
         self.perform(lambda job: self.engine.open(job, path, options), opened,
-                     "正在扫描…" if options is not None else "正在加载结果…", cancellable=True,
+                     "正在扫描" if options is not None else "正在加载结果", cancellable=True,
                      activity_path=path)
 
     def _choose_scope(self):
@@ -353,7 +353,7 @@ class Workspace(QMainWindow):
                 self.status.report(self.ready_status)
 
             self.perform(lambda job: self.engine.json(job, "scope", identity["path"]), choose,
-                         "正在读取项目树…", cancellable=True, activity_path=identity["path"])
+                         "正在读取项目树", cancellable=True, activity_path=identity["path"])
 
         self._identify(open_tree)
 
@@ -390,7 +390,7 @@ class Workspace(QMainWindow):
         source = self.review.session.path
         self.perform(lambda job: write_output(self.engine, job, source, path, session=session, view=view),
                      lambda _: self.status.report("会话已保存 · {path}" if session else "已导出 · {path}", path=path),
-                     "正在写入…")
+                     "正在写入")
 
     def configuration(self, save):
         try:

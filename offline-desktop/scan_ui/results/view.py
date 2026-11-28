@@ -71,14 +71,11 @@ class PointCell(QStyledItemDelegate):
             data_rect = rect.adjusted(6, 0, -5, 0)
             painter.setPen(INK)
             painter.setFont(self.data_font if column in (1, 2, 3) else option.font)
-            metrics = painter.fontMetrics()
             if column in (4, 5):
                 painter.setPen(ACCENT if text == "T" else LOW)
                 painter.drawText(data_rect, Qt.AlignmentFlag.AlignCenter, "✓" if text == "T" else "–")
             else:
-                elide = Qt.TextElideMode.ElideMiddle if column in (1, 2, 3) else Qt.TextElideMode.ElideRight
-                value = metrics.elidedText(text, elide, data_rect.width())
-                painter.drawText(data_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, value)
+                painter.drawText(data_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
         if self.table.hasFocus() and index == self.table.currentIndex():
             painter.setPen(QPen(ACCENT, 1, Qt.PenStyle.DotLine))
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -95,6 +92,7 @@ class PointTable(QTableView):
         super().__init__(parent)
         self.setObjectName("pointTable")
         self.setHorizontalHeader(PointHeader(Qt.Orientation.Horizontal, self))
+        self.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.setModel(model)
         self.setItemDelegate(PointCell(self))
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -108,6 +106,7 @@ class PointTable(QTableView):
         self.verticalHeader().setDefaultSectionSize(26)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         header = self.horizontalHeader()
+        header.setTextElideMode(Qt.TextElideMode.ElideNone)
         header.setFixedHeight(30)
         header.setSectionsClickable(True)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)

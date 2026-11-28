@@ -75,8 +75,8 @@ class WorkspaceScan(unittest.TestCase):
         self.wait_for(lambda: self.stage == stage)
         activity = self.points.busy_page
         self.assertTrue(activity.isVisible(), stage)
-        headings = {"identify-project": "正在识别工程…", "project-plcs": "正在识别 PLC…",
-                    "scan": "正在扫描…", "load": "正在加载结果…"}
+        headings = {"identify-project": "正在识别工程", "project-plcs": "正在识别 PLC",
+                    "scan": "正在扫描", "load": "正在加载结果"}
         self.assertEqual(activity.heading.text(), tr(headings[stage]))
         self.assertTrue(activity.filename.text())
         self.assertTrue(self.window.project.isVisible())

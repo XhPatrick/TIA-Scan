@@ -53,7 +53,6 @@ class TitleBar(QFrame):
         self.file.setTextFormat(Qt.TextFormat.PlainText)
         self.file.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         layout.addWidget(self.file, 1)
-        self.filename = ""
         self.set_project("")
 
         self.locale = QPushButton()
@@ -86,24 +85,16 @@ class TitleBar(QFrame):
         return control
 
     def set_project(self, path, name=None):
-        self.filename = name or (Path(path).name if path else "")
-        self.divider.setVisible(bool(self.filename))
-        self.file_icon.setVisible(bool(self.filename))
+        filename = name or (Path(path).name if path else "")
+        self.divider.setVisible(bool(filename))
+        self.file_icon.setVisible(bool(filename))
         self.file.setToolTip(str(path))
-        self._elide()
+        self.file.setText(filename)
 
     def show_about(self):
         dialog = AboutDialog(self.workspace)
         dialog.exec()
         dialog.deleteLater()
-
-    def _elide(self):
-        self.file.setText(self.file.fontMetrics().elidedText(
-            self.filename, Qt.TextElideMode.ElideMiddle, self.file.width()))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._elide()
 
     def retranslate(self):
         self.brand.setAccessibleName(tr("关于 Mingcedar Scan"))

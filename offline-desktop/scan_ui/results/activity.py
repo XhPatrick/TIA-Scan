@@ -74,6 +74,7 @@ class ScanActivity(QWidget):
         self.filename = QLabel()
         self.filename.setObjectName("scanFilename")
         self.filename.setTextFormat(Qt.TextFormat.PlainText)
+        self.filename.setWordWrap(True)
         self.filename.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.filename.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.filename)
@@ -86,17 +87,8 @@ class ScanActivity(QWidget):
     def set_stage(self, stage, path):
         self.stage, self.path = stage, str(path)
         self.filename.setToolTip(self.path)
+        self.filename.setText(Path(self.path).name or self.path)
         self._retranslate()
 
     def _retranslate(self):
         self.heading.setText(tr(self.stage))
-        self._fit_name()
-
-    def _fit_name(self):
-        name = Path(self.path).name or self.path
-        self.filename.setText(self.filename.fontMetrics().elidedText(
-            name, Qt.TextElideMode.ElideMiddle, max(0, self.width() - 40)))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._fit_name()

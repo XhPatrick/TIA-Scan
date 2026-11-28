@@ -31,6 +31,7 @@ class PlcDialog(QDialog):
         self.controllers.setObjectName("scanControllers")
         self.controllers.setAccessibleName(tr("选择 PLC"))
         self.controllers.setUniformItemSizes(True)
+        self.controllers.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.controllers.setIconSize(QSize(18, 18))
         controller_icon = icon("plc")
         for name in names:
@@ -70,6 +71,7 @@ class ScopeDialog(QDialog):
         layout.setSpacing(12)
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
+        self.tree.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.tree.setAccessibleName(tr("选择 PLC、程序组或 DB"))
         self.tree.setAlternatingRowColors(True)
         self.leaves = []
@@ -113,11 +115,12 @@ class ScopeDialog(QDialog):
                 text += f' [DB{block["db_number"]}]'
             if block["optimized"]:
                 text += " · " + tr("优化")
+            reason = block.get("unsupported_reason")
+            if reason:
+                text += " · " + tr("未支持")
             leaf = QTreeWidgetItem(parent, [text])
+            leaf.setToolTip(0, f"{text}\n{reason}" if reason else text)
             leaf.setData(0, USER_ROLE, block)
-            if reason := block.get("unsupported_reason"):
-                leaf.setText(0, text + " · " + tr("未支持"))
-                leaf.setToolTip(0, reason)
             leaf.setCheckState(0, CHECKED if (block["plc"], block["db_number"]) in chosen else UNCHECKED)
             self.leaves.append(leaf)
         self.tree.expandToDepth(1)
@@ -125,6 +128,7 @@ class ScopeDialog(QDialog):
     @staticmethod
     def _group(parent, title):
         item = QTreeWidgetItem(parent, [title])
+        item.setToolTip(0, title)
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsAutoTristate)
         item.setCheckState(0, UNCHECKED)
         return item

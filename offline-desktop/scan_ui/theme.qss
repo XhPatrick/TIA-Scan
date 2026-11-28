@@ -5,6 +5,48 @@ QWidget {
     font-weight: 400;
 }
 QDialog { background: #ffffff; }
+QLabel#ruleBrand {
+    color: #195fb8; font-family: "Segoe UI"; font-size: 15px; font-style: italic; font-weight: 700;
+}
+QFrame#ruleBrandDivider, QFrame#ruleActionDivider { background: #c6cbd2; border: none; }
+QLabel#ruleTagline { color: #51565d; font-size: 14px; }
+QLabel#ruleTitle { color: #1e2735; font-size: 27px; font-weight: 700; }
+QPushButton#ruleFileAction {
+    color: #23436c; background: transparent; border: 1px solid transparent; border-radius: 4px;
+    font-size: 15px; min-height: 25px; padding: 1px 6px;
+}
+QPushButton#ruleFileAction:hover { background: #edf2f8; }
+QPushButton#ruleFileAction:focus { border-color: #315f9e; }
+QTabWidget#ruleTabs::pane {
+    background: #ffffff; border: 0; border-top: 1px solid #cbd0d6; border-radius: 0; top: -1px;
+}
+QTabWidget#ruleTabs QTabBar::tab {
+    background: transparent; color: #444b54; border: 0; border-bottom: 2px solid transparent;
+    border-radius: 0; margin: 0 4px 0 0; padding: 9px 16px 10px; font-size: 16px; font-weight: 500;
+}
+QTabWidget#ruleTabs QTabBar::tab:selected { color: #195fb8; border-bottom-color: #216bcb; font-weight: 600; }
+QTabWidget#ruleTabs QTabBar::tab:hover:!selected { background: #f4f6f9; }
+QTabWidget#ruleTabs QTabBar::tab:focus { background: #eef3fa; }
+QWidget#ruleMatrixHead, QLabel#ruleMatrixLabel { background: #ebecee; }
+QLabel#ruleMatrixLabel { color: #252b33; font-size: 15px; padding: 0 12px; }
+QLabel#ruleColumnTitle { color: #171d25; font-size: 18px; font-weight: 600; }
+QLabel#ruleColumnHint, QLabel#ruleHint { color: #555c65; font-size: 13px; }
+QDialog#rulesDialog QPlainTextEdit {
+    color: #161b22; background: #ffffff; border: 1px solid #bcbbbf; border-radius: 4px;
+    padding: 3px 8px; font-family: "Consolas", "Microsoft YaHei UI"; font-size: 15px;
+}
+QDialog#rulesDialog QPlainTextEdit:disabled { color: #616a75; background: #f6f6f7; border-color: #dedee0; }
+QDialog#rulesDialog QPlainTextEdit:focus { border-color: #315f9e; }
+QFrame#ruleFooter { background: #ffffff; border-top: 1px solid #cbd0d6; }
+QFrame#ruleFooter QPushButton {
+    min-width: 52px; min-height: 24px; border: 1px solid #bcbbbf; border-radius: 4px;
+    font-size: 14px; padding: 3px 13px;
+}
+QFrame#ruleFooter QPushButton:focus { border-color: #315f9e; }
+QFrame#ruleFooter QPushButton[role="primary"] { min-width: 78px; color: #ffffff; background: #195fb8; border-color: #195fb8; }
+QFrame#ruleFooter QPushButton[role="primary"]:hover { background: #154f98; }
+QFrame#ruleFooter QPushButton[role="primary"]:pressed { background: #154781; }
+QFrame#ruleFooter QPushButton[role="primary"]:focus { border-color: #153763; }
 QSplitter::handle { width: 1px; }
 QLabel[role="caption"] { color: #5c6778; }
 QLabel[role="heading"] { color: #263140; font-size: 14px; font-weight: 600; }
@@ -190,7 +232,13 @@ QFrame#canvas QPushButton[role="flat"]:checked {
 QPushButton#locale::menu-indicator { image: none; width: 0; height: 0; }
 QFrame#brandFooter { background: #f6f7fb; border-top: 1px solid #dce2eb; }
 QFrame#brandFooter QLabel { color: #647084; font-size: 11px; }
-QLabel#aboutProduct { font-size: 17px; font-weight: 600; }
+QLabel#aboutProduct { color: #202b3b; font: 600 21px "Segoe UI"; }
+QLabel#aboutVersion { color: #56657a; font: 12px "Segoe UI"; padding-top: 4px; }
+QFrame#aboutFormats { background: #f3f6fa; border-radius: 6px; }
+QFrame#aboutFormats QLabel#aboutFamily { color: #43536b; font: 600 13px "Segoe UI"; }
+QLabel#aboutCredit { color: #637084; font-size: 11px; }
+QPushButton#aboutWebsite { color: #395779; font: 13px "Segoe UI"; padding: 0 2px; min-height: 22px; }
+QPushButton#aboutClose { min-width: 54px; min-height: 22px; padding: 3px 10px; border-radius: 5px; }
 QToolButton#openProjectButton {
     background: transparent; border: 1px solid transparent; border-radius: 5px;
     padding: 3px 20px 3px 4px; min-height: 23px;

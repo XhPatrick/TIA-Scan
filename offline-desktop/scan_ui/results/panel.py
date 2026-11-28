@@ -102,7 +102,7 @@ class ResultsPanel(QFrame):
         self.rules = button("规则", "flat", "rules")
         self.filters = button("筛选", "flat", "filter")
         self.filters.setCheckable(True)
-        self.export = button("导出…", "primary", "export")
+        self.export = button("导出", "primary", "export")
         self.export.setObjectName("toolbarExport")
         toolbar.addWidget(self.filters)
         separator = QFrame()
@@ -157,7 +157,7 @@ class ResultsPanel(QFrame):
         actions.setAlignment(Qt.AlignmentFlag.AlignCenter)
         actions.setSpacing(10)
         self.open_project = OpenProjectButton(primary=True)
-        self.open_result = button("加载结果…", "neutral", "file")
+        self.open_result = button("加载结果", "neutral", "file")
         actions.addWidget(self.open_project)
         actions.addWidget(self.open_result)
         return page

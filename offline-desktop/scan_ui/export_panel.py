@@ -28,8 +28,7 @@ class ExportChoice(QComboBox):
         text, option.currentText = option.currentText, ""
         painter.drawComplexControl(control, option)
         painter.setPen(option.palette.text().color())
-        label = self.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, field.width())
-        painter.drawText(field, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, label)
+        painter.drawText(field, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, text)
 
 
 class ExportPanel(QFrame):
@@ -94,6 +93,9 @@ class ExportPanel(QFrame):
             row.setContentsMargins(5, 0, 0, 0)
             label.setBuddy(combo)
             combo.setObjectName("exportChoice")
+            combo.view().setTextElideMode(Qt.TextElideMode.ElideNone)
+            combo.setToolTip(combo.currentText())
+            combo.currentTextChanged.connect(combo.setToolTip)
             combo.setFixedHeight(36)
             row.addWidget(label)
             row.addStretch()
@@ -105,7 +107,7 @@ class ExportPanel(QFrame):
         layout.addWidget(divider)
         layout.addSpacing(16)
 
-        self.submit = button("导出…", "primary", "export")
+        self.submit = button("导出", "primary", "export")
         self.submit.setObjectName("exportSubmit")
         layout.addWidget(self.submit)
         layout.addStretch()
@@ -143,5 +145,5 @@ class ExportPanel(QFrame):
         self.description.setText(tr(FORMAT_LABELS[suffix]))
         self.suffix.setText(suffix)
         count = self.page.get(SCOPES[self.scope.currentIndex()][2], 0)
-        self.submit.setText(tr("导出 {count:,} 项…", count=count) if count else tr("导出…"))
+        self.submit.setText(tr("导出 {count:,} 项", count=count) if count else tr("导出"))
         self.submit.setEnabled(bool(count) and not self.busy)

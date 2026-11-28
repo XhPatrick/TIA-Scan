@@ -1,4 +1,4 @@
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget,
 )
@@ -59,6 +59,8 @@ class FilterPanel(QFrame):
         layout.setSpacing(3)
         label = QLabel()
         control = QComboBox()
+        control.view().setTextElideMode(Qt.TextElideMode.ElideNone)
+        control.currentTextChanged.connect(control.setToolTip)
         control.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         control.setMinimumContentsLength(5)
         label.setBuddy(control)

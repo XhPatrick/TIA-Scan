@@ -49,8 +49,8 @@ class Points(QAbstractTableModel):
             return None
         if role == Qt.ItemDataRole.DisplayRole:
             return self.header_state if section == 0 else tr(HEADERS[section])
-        if role == Qt.ItemDataRole.ToolTipRole and section == 0:
-            return tr("勾选或取消当前筛选的全部点位")
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return tr("勾选或取消当前筛选的全部点位") if section == 0 else tr(HEADERS[section])
         if role == Qt.ItemDataRole.TextAlignmentRole:
             horizontal = Qt.AlignmentFlag.AlignHCenter if section in (0, 4, 5) else Qt.AlignmentFlag.AlignLeft
             return int(horizontal | Qt.AlignmentFlag.AlignVCenter)

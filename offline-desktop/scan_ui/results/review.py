@@ -101,7 +101,7 @@ class Review(QObject):
             self.message.emit("")
 
         if self.types is None:
-            self.perform(lambda job: self.session.review(self.engine, job, action="types"), show, "正在读取数据类型…")
+            self.perform(lambda job: self.session.review(self.engine, job, action="types"), show, "正在读取数据类型")
         else:
             self.panel.show_filters(True)
             controls.set_conditions(self.filters)
@@ -252,7 +252,7 @@ class Review(QObject):
             QApplication.clipboard().setText(text)
             self.message.emit("")
 
-        self.perform(collect, copied, "正在复制已勾选行…", cancellable=True)
+        self.perform(collect, copied, "正在复制已勾选行", cancellable=True)
 
     def run(self, action, *, only_checked=None, filters=None, preserve_position=False):
         if not self.session:
@@ -286,7 +286,7 @@ class Review(QObject):
             self.pick_error = ""
 
         self.perform(lambda job: session.review(self.engine, job, **request), done,
-                     "正在搜索…" if action == "page" else "正在更新点位…",
+                     "正在搜索" if action == "page" else "正在更新点位",
                      cancellable=action == "page", on_cancel=self._cancel_search if action == "page" else None)
 
     def _display_page(self, page, query, only, update=None):

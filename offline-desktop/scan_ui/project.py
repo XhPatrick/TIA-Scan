@@ -38,6 +38,7 @@ class ProjectPanel(QFrame):
         self.tree.setObjectName("projectTree")
         self.tree.setColumnCount(2)
         self.tree.setHeaderHidden(True)
+        self.tree.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.tree.setIndentation(12)
         self.tree.setUniformRowHeights(True)
         self.tree.setAllColumnsShowFocus(True)
