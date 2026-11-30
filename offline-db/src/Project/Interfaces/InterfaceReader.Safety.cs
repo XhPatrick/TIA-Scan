@@ -25,6 +25,7 @@ internal static partial class NativeProject
             if (system)
             {
                 if (!IsSafetySystemInfoRegistration(registration) && !(V19S71500 && IsV19SafetyLibrary(registration))
+                    && !(optimizedV21S71500 && IsV21SafetyInstance(registration)) && !(optimizedV20SafetyCpu && IsV20SafetyInstance(registration))
                     && registration is not (
                     "_BIVE:F_CTRLD_12001500_FB_137_S71500/1.4.5/b81f17d7-d3af-4ff9-ba43-87865c0808e6" or
                     "_BIVE:F_CTRL2_12001500_FB_136_S71500/1.4.14/35426667-37da-46f8-b61f-0db37b170e22" or
@@ -39,17 +40,24 @@ internal static partial class NativeProject
             else
             {
                 var name = Text(program, 72, 30);
-                if (!(name.StartsWith("F_PS_IN_", StringComparison.Ordinal) || name.StartsWith("F_PS_OUT_", StringComparison.Ordinal)
-                    || System.Text.RegularExpressions.Regex.IsMatch(name, @"^FB[0-9]+_C$")))
+                if (!IsGeneratedSafetyName(name))
                     throw new NotSupportedException($"尚未核验安全 FB {name} 的接口。");
                 if (One(fbLinks, CurrentInterface) != definition || One(owner, UsedByBlock) != fb || One(owner, Target) != cpu
                     || TypeName(registration) != name)
                     throw new InvalidDataException("安全实例没有引用同一 PLC 中该 FB 的当前接口。");
             }
 
+            return VisibleSafetyInterface(definition, bytes, system);
+        }
+
+        private static bool IsGeneratedSafetyName(string name) => name.StartsWith("F_PS_IN_", StringComparison.Ordinal)
+            || name.StartsWith("F_PS_OUT_", StringComparison.Ordinal) || System.Text.RegularExpressions.Regex.IsMatch(name, @"^FB[0-9]+_C$");
+
+        private XElement VisibleSafetyInterface(ObjectId definition, byte[] bytes, bool system)
+        {
             var declaration = Payload(bytes, true);
             if (declaration?.Name != "Root") throw new InvalidDataException("安全 FB 缺少接口声明。");
-            var slots = uses.Where(r => r.Kind == UsedParts).Select(r => r.Id).ToArray();
+            var slots = Relations(bytes, 76).Where(r => r.Kind == UsedParts).Select(r => r.Id).ToArray();
             var groups = declaration.Elements("Member").Where(m => (string?)m.Attribute("Name") is not ("Temp" or "Constant")).ToArray();
             if (!groups.Select(m => (string?)m.Attribute("Name")).SequenceEqual(["Input", "Output", "InOut", "Static"]))
                 throw new NotSupportedException("尚未核验这种安全 FB 接口分区。");
@@ -66,14 +74,19 @@ internal static partial class NativeProject
                 {
                     // The same-save DB indexes omit private Static fields, including private nested FBs.
                     var flags = (string?)original.Attribute("MFlags");
-                    if (flags is "0" or "32" or "512") continue;
+                    if (flags is "0" or "32" or "512" || flags == "8" && !system && (V19S71500 || optimizedV21S71500)) continue;
                     if (flags is not ("4" or "7" or "39" or "519"))
                         throw new NotSupportedException($"尚未核验安全 FB 成员 {original.Attribute("Name")} 的可见性。");
                     var field = new XElement(original);
                     if (field.Attribute("SubPartIndex") != null)
                         BindSafetySystemInfo(output, field, declaration, definition, slots);
                     else
+                    {
                         DecodeType(field, Required(field, "Name"), Required(field, "ID"), slots, scalarBindings);
+                        if (optimizedV21S71500 && section == "Input" && (string?)field.Attribute("RID") == "0x02000097"
+                            && (string?)field.Attribute("Type") == "HW_SUBMODULE")
+                            field.SetAttributeValue("TechnologyHardwareId", true);
+                    }
                     visible.Add(field);
                 }
             }

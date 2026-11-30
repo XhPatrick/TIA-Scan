@@ -91,7 +91,7 @@ internal sealed partial class NativeIndex : IDisposable
         foreach (var key in Objects(0x221002))
         {
             var entry = entries[key];
-            if (version == V19.Version && entry.Flags == 0x20 && IsV19LibraryReference(key, entry)) continue;
+            if (version is V19.Version or V21.Version && entry.Flags == 0x20 && IsLibraryReference(key, entry, version)) continue;
             if (version == V18.Version && entry.Flags == 0x20 &&
                 IsFolderReference(key, entry, project)) continue;
             if (version == V15.Version && entry.Flags == 0x20 && entry.Volume == 0 &&
@@ -176,12 +176,12 @@ internal sealed partial class NativeIndex : IDisposable
     internal bool IsInterfaceValuesPart(ObjectId key, ObjectId owner, string version)
     {
         if (key.Type != 0x22160b) return false;
-        if (version is V16.Version or V19.Version && entries.TryGetValue(key, out var entry) && entry.Flags == 0x40)
+        if (version is V16.Version or V19.Version or V21.Version && entries.TryGetValue(key, out var entry) && entry.Flags == 0x40)
         {
             // V16 can mark an initial-value part in the index while leaving its record active.
             var record = ReadRecord(key, entry);
             return (version, record[24], record[25], record[26], record[27]) is
-                ((V16.Version, 0, 0, 7, 3 or 6) or (V19.Version, 0, 0, 7, 0x10))
+                ((V16.Version, 0, 0, 7, 3 or 6) or (V19.Version, 0, 0, 7, 0x10) or (V21.Version, 0, 0, 7, 0x12))
                 && Text(record, 44, 6).StartsWith("BI:Values:", StringComparison.Ordinal)
                 && Relations(record, 68) is [(0x222610u, var parent)] && parent == owner;
         }
@@ -190,15 +190,17 @@ internal sealed partial class NativeIndex : IDisposable
 
     internal byte[] ReadProgramFolder(ObjectId key, ObjectId project, ObjectId cpu, string version)
     {
-        var record = Read(key, version is V15.Version or V16.Version or V18.Version or V19.Version or V21.Version ? (project, cpu, version) : null);
+        var record = Read(key, version is V15.Version or V16.Version or V18.Version or V19.Version or V20.Version or V21.Version ? (project, cpu, version) : null);
         bool earlyRoot = (version is V15_1.Version or V16.Version or V17.Version || version == V15.Version && (record[26], record[27]) == (0x20, 5))
             && IsEarlyRootVector(record, version);
-        if (earlyRoot || IsEarlyResourceVector(record, version) || IsV19FolderVector(record, version))
+        bool v20Group = IsV20UserFolder(record, version);
+        if (earlyRoot || IsEarlyResourceVector(record, version) || IsProgramFolderVector(record, version) || v20Group)
         {
             var parents = Relations(record, 72);
             if (!parents.Where(r => r.Kind == 0x1200c).Select(r => r.Id).SequenceEqual([project])
                 || !parents.Where(r => r.Kind == 0x12003).Select(r => r.Id).SequenceEqual([cpu])
-                || earlyRoot && !parents.Where(r => r.Kind == 0x22012).Select(r => r.Id).SequenceEqual([cpu]))
+                || (earlyRoot || v20Group && Text(record, 60, 18) == "ProgramBlocksFolder")
+                   && !parents.Where(r => r.Kind == 0x22012).Select(r => r.Id).SequenceEqual([cpu]))
                 throw new InvalidDataException($"程序目录 {key} 与工程或 PLC 的归属不一致。");
         }
         return record;
@@ -227,8 +229,10 @@ internal sealed partial class NativeIndex : IDisposable
         if (flaggedFolder && folder is { } owner)
         {
             var parents = Relations(bytes, 72);
-            bool knownRoot = owner.Version == V21.Version ? bytes[26] == 9 && bytes[27] == 11
-                : (IsEarlyRootVector(bytes, owner.Version) || IsV19FolderVector(bytes, owner.Version) ||
+            bool knownRoot = (owner.Version, bytes[26], bytes[27]) == (V21.Version, 9, 11)
+                || (IsEarlyRootVector(bytes, owner.Version) || owner.Version != V20.Version && IsProgramFolderVector(bytes, owner.Version) ||
+                    (owner.Version, bytes[26], bytes[27]) == (V20.Version, 9, 4)
+                    && Text(bytes, 60, 18) == "ProgramBlocksFolder" ||
                     (owner.Version, bytes[26], bytes[27]) is (V18.Version, 9, 2 or 6)
                     && Text(bytes, 60, 18) == "ProgramBlocksFolder")
                     && parents.Where(r => r.Kind == 0x12003).Select(r => r.Id).SequenceEqual([owner.Cpu]);

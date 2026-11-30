@@ -169,6 +169,22 @@ class WorkspaceScan(unittest.TestCase):
         self.assertTrue(self.points.open_project.isVisible())
         self.assertIsNone(self.window.review.session)
 
+    def test_scan_scope_is_intersected_with_selected_plc(self):
+        identity = {"path": "multiple.ap19"}
+        first = dict(plc="PLC_1", db_number=7, db_name="Signals")
+        second = dict(plc="PLC_2", db_number=7, db_name="Signals")
+        self.window.blocks = [first]
+        with patch.object(self.window, "_open_source") as scan:
+            self.window._open_project(identity, "PLC_2")
+            scan.assert_not_called()
+            self.assertIn("PLC_2", self.window.status.label.text())
+            self.window.blocks.append(second)
+            self.window._open_project(identity, "PLC_2")
+            self.assertEqual(scan.call_args.args[1]["blocks"], [second])
+            self.window.blocks = None
+            self.window._open_project(identity, "PLC_2")
+            self.assertIsNone(scan.call_args.args[1]["blocks"])
+
     def test_load_result_and_browse_without_switching_screens(self):
         self.window.open_path(self.snapshot)
         self.assert_busy("load")

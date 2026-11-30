@@ -107,7 +107,7 @@ internal static partial class NativeProject
             string name = Required(external, "Name");
             string blockClass = Required(external, "BlockClass");
             uint type = blockClass switch { "UDT" => 0x221003, "FB" => 0x221001, _ => 0u };
-            string nativeName = name == "R_TRIG" && blockClass == "FB" && V19S71500 ? "R_TRIG_1500" : name;
+            string nativeName = name == "R_TRIG" && blockClass == "FB" && (V19S71500 || standardV21S71500) ? "R_TRIG_1500" : name;
             var matches = index.DeclarationsNamed(nativeName).Where(key =>
             {
                 var record = index.Read(key);
@@ -115,11 +115,19 @@ internal static partial class NativeProject
                 if (name == "IEC_TIMER" && blockClass == "UDT" && V16TimerHasUse(record, Text(record, 44, 6), ownerInterface)
                     && links.Any(link => link.Kind == 0x1200c && link.Id.Type == 0x221608))
                     return true;
-                if (projectVersion == V19.Version && name == "IEC_TIMER" && blockClass == "UDT" && Text(record, 44, 6) == V19IecTimer
+                if (name == "IEC_TIMER" && blockClass == "UDT"
+                    && (projectVersion == V19.Version && Text(record, 44, 6) == V19IecTimer
+                        || standardV21S71500 && Text(record, 44, 6) == "_BIVE:IEC_TIMER/1.0.8/b68d17d6-3fcc-4468-818a-b36d847990bb"
+                            && Payload(record, true)?.Element("Offsets") is { } offsets
+                            && (uint?)offsets.Attribute("stdSize") == 128 && (string?)offsets.Attribute("CRC") == "0x11CEF6A8")
                     && links.Any(link => link.Kind == 0x1200c && link.Id.Type == 0x221608))
                     return true;
                 if (projectVersion == V19.Version && nativeName == "R_TRIG_1500" && Text(record, 44, 6) == V19EdgeTrigger
                     && links.Any(link => link.Kind == 0x1200c && link.Id.Type == 0x221608))
+                    return true;
+                if (standardV21S71500 && nativeName == "R_TRIG_1500" && Text(record, 44, 6) == V21EdgeTrigger
+                    && links.Any(link => link.Kind == 0x1200c && link.Id.Type == 0x221608)
+                    && Relations(record, 76).Contains((0x222610u, ownerInterface)))
                     return true;
                 if (!links.Contains((0x1200cu, project)) || !links.Contains((Target, cpu))) return false;
                 var owner = links.Where(r => r.Kind == UsedByBlock && r.Id.Type == type).Select(r => r.Id).ToArray();

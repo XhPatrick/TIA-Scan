@@ -1,0 +1,53 @@
+TYPE "MC20_SharedData"
+VERSION : 0.1
+STRUCT
+    Token : Word;
+END_STRUCT;
+END_TYPE
+
+FUNCTION_BLOCK "MC20_Child"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+VAR_INPUT
+    InputWord : Word;
+END_VAR
+VAR_OUTPUT
+    OutputWord : Word;
+END_VAR
+VAR_IN_OUT
+    Shared : "MC20_SharedData";
+END_VAR
+VAR
+    FirstBit : Bool;
+    NextBit : Bool;
+    CycleCount : DInt;
+END_VAR
+BEGIN
+    #OutputWord := #InputWord XOR #Shared.Token;
+    #FirstBit := NOT #FirstBit;
+    #NextBit := NOT #FirstBit;
+    #CycleCount := #CycleCount + 1;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK "MC20_Parent"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+VAR
+    BeforeInstances : DWord;
+    SharedValue : "MC20_SharedData";
+    FirstChild : "MC20_Child";
+    SecondChild : "MC20_Child";
+    AfterInstances : DWord;
+END_VAR
+BEGIN
+    #FirstChild(InputWord := W#16#1234, Shared := #SharedValue);
+    #SecondChild(InputWord := W#16#5678, Shared := #SharedValue);
+END_FUNCTION_BLOCK
+
+DATA_BLOCK "MC20_Instance"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+"MC20_Parent"
+BEGIN
+END_DATA_BLOCK

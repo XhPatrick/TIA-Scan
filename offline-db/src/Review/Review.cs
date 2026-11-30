@@ -138,15 +138,16 @@ internal static partial class Snapshot
         bool oldOperands)
     {
         using var tx = db.BeginTransaction(deferred: ReadOnlyAction(request));
+        string blockScope = ReviewBlockScope(db, request);
         if (request.Action == "pick_ids")
         {
-            PickIds(db, tx, request.Ids ?? throw new ArgumentException("缺少点位编号。"), request.Picked, oldOperands);
+            PickIds(db, tx, request.Ids ?? throw new ArgumentException("缺少点位编号。"), request.Picked, oldOperands, blockScope);
             tx.Commit();
             response.Write("{}"u8);
             return;
         }
         var projection = ReviewProjection(db, tx);
-        string visible = ReviewWhere(db, request);
+        string visible = ReviewWhere(db, request, blockScope);
         switch (request.Action)
         {
             case "types":
@@ -176,7 +177,7 @@ internal static partial class Snapshot
             case "pick":
                 var ids = request.Ids is { Length: > 0 } ? request.Ids : [request.Id];
                 if (ids.Length > 200) throw new ArgumentException("每次最多勾选 200 个指定点位。");
-                PickIds(db, tx, ids, request.Picked, oldOperands);
+                PickIds(db, tx, ids, request.Picked, oldOperands, blockScope);
                 break;
             case "pick_range":
                 if (request.RangeStart is not int start || request.RangeEnd is not int end || start < 0 || end < start)
@@ -238,9 +239,11 @@ internal static partial class Snapshot
         tx.Commit();
     }
 
-    private static void PickIds(SqliteConnection db, SqliteTransaction tx, long[] ids, bool picked, bool oldOperands)
+    private static void PickIds(SqliteConnection db, SqliteTransaction tx, long[] ids, bool picked, bool oldOperands, string blockScope)
     {
         string visible = oldOperands ? " AND id NOT IN (SELECT id FROM temp.operand_changes WHERE excluded=1)" : "";
+        if (blockScope.Length != 0)
+            visible += " AND EXISTS(SELECT 1 FROM leaves l JOIN blocks b ON b.id=l.block_id WHERE l.rowid=$id" + blockScope + ")";
         using var pick = Prepare(db, tx, "UPDATE review_rows SET picked=$picked WHERE id=$id AND active=1" + visible, "$picked", "$id");
         foreach (long id in ids)
         {

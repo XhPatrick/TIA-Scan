@@ -100,7 +100,7 @@ internal static partial class NativeProject
                     || !binding.Elements("Usage").Any(u => (string?)u.Attribute("Path") == path && (string?)u.Attribute("Name") == name))
                     throw new InvalidDataException($"触发器成员 {name} 与引用用途不符。");
                 // The edge instances occupy volatile storage outside the standard DB image.
-                if (volatileArray || projectVersion == V19.Version && !optimized)
+                if (volatileArray || projectVersion == V19.Version && !optimized || standardV21S71500 && linked == "R_TRIG_1500")
                     member.SetAttributeValue("SymbolicOnly", true);
                 return true;
             }
@@ -113,14 +113,14 @@ internal static partial class NativeProject
                     throw new InvalidDataException($"Modbus 数据区数组 {name} 与接口用途记录不符。");
                 return true;
             }
-            bool ipParameter = !extendedInterface && linked is ("TCON_IP_v4" or "IP_V4")
+            bool ipParameter = (!extendedInterface || standardV21S71500) && linked is ("TCON_IP_v4" or "IP_V4")
                 || s71500V16 && optimized && linked is ("TCON_IP_RFC" or "TSelector")
-                || projectVersion == V19.Version && linked == "TADDR_Param"
+                || (projectVersion == V19.Version || standardV21S71500) && linked == "TADDR_Param"
                 || optimizedS71500V18 && linked is ("TCON_QDN_SEC" or "TCON_QDN" or "TCON_IP_V4_SEC")
                 || optimizedEt200V18 && linked == "TCON_Param";
             bool receive = (optimizedS71500V18 || s71500V17 && optimized) && linked == "TRCV";
             if (!(ipParameter || receive || IsCommunicationType(linked) || linked is "GET_IM_DATA" or "IM0_Data" or "IM0_Version"
-                || projectVersion == V19.Version && linked is ("RDREC" or "WRREC") || StandardS71500V16 && linked == "RDREC"))
+                || (projectVersion == V19.Version || standardV21S71500) && linked is ("RDREC" or "WRREC") || StandardS71500V16 && linked == "RDREC"))
                 return false;
 
             // TRCV/TURCV and TSEND/TUSEND each share one compiled interface.
@@ -152,8 +152,8 @@ internal static partial class NativeProject
                 ("GET_IM_DATA", "Get_IM_Data") => "0x02050321",
                 ("IM0_Data", "IM0_Data") => "0x02080323",
                 ("IM0_Version", "IM0_Version") => "0x02080324",
-                ("RDREC", "RDREC") when StandardS71500V16 || projectVersion == V19.Version => "0x02030034",
-                ("WRREC", "WRREC") when projectVersion == V19.Version => "0x02030035",
+                ("RDREC", "RDREC") when StandardS71500V16 || projectVersion == V19.Version || standardV21S71500 => "0x02030034",
+                ("WRREC", "WRREC") when projectVersion == V19.Version || standardV21S71500 => "0x02030035",
                 _ => null
             };
             if (rid != Required(member, "RID") || (string?)binding.Attribute("BlockClass") !=
@@ -161,7 +161,7 @@ internal static partial class NativeProject
                     (string?)u.Attribute("Path") == path && (string?)u.Attribute("Name") == name))
                 throw new InvalidDataException($"系统类型成员 {name} 与接口用途记录不一致。");
             member.SetAttributeValue("Type", linked);
-            if ((projectVersion == V19.Version || StandardS71500V16) && !optimized
+            if ((projectVersion == V19.Version || StandardS71500V16 || standardV21S71500) && !optimized
                 && parts.TryGetValue(slots[index].ToString(), out var definition)
                 && (bool?)definition.Attribute("SymbolicStorage") == true)
                 member.SetAttributeValue("SymbolicOnly", true);

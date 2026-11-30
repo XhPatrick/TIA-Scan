@@ -1,0 +1,26 @@
+{
+  "plc": "",
+  "db_number": null,
+  "pedata_plf_sha256": "",
+  "offsets": {
+    "BeforeInstances": "",
+    "SharedValue.Token": "",
+    "FirstChild": "",
+    "FirstChild.InputWord": "",
+    "FirstChild.OutputWord": "",
+    "FirstChild.FirstBit": "",
+    "FirstChild.NextBit": "",
+    "FirstChild.CycleCount": "",
+    "SecondChild": "",
+    "SecondChild.InputWord": "",
+    "SecondChild.OutputWord": "",
+    "SecondChild.FirstBit": "",
+    "SecondChild.NextBit": "",
+    "SecondChild.CycleCount": "",
+    "AfterInstances": ""
+  },
+  "in_out_slots": {
+    "FirstChild.Shared": "",
+    "SecondChild.Shared": ""
+  }
+}

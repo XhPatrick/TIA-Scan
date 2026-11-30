@@ -11,29 +11,40 @@ internal sealed record DbField(string Name, string SymbolName, long? Offset, DbV
 
 internal static partial class DbTypes
 {
-    // Bits covers the whole value. The unit formats its address in the watch table.
+    private static readonly Dictionary<string, DbValueType> Scalars = ScalarTypes();
+
+    private static Dictionary<string, DbValueType> ScalarTypes()
+    {
+        var types = new Dictionary<string, DbValueType>(StringComparer.OrdinalIgnoreCase);
+        void Add(int bits, string unit, params string[] names)
+        {
+            foreach (string name in names) types.Add(name, new(name, bits, unit, false));
+        }
+        Add(1, "X", "Bool");
+        Add(8, "B", "Byte", "Char", "SInt", "USInt");
+        Add(16, "W", "Int", "UInt", "Word", "S5Time", "Date", "WChar");
+        Add(32, "D", "DWord", "DInt", "UDInt", "Real", "Time", "Time_Of_Day", "TOD");
+        Add(64, "X", "Date_And_Time", "DT");
+        Add(64, "B", "LInt", "ULInt", "LWord", "LReal", "LTime", "LTOD", "LTime_Of_Day", "LDT", "LDate_And_Time");
+        Add(96, "B", "DTL");
+        return types;
+    }
+
+    internal static DbValueType? FixedScalar(string name) => Scalars.GetValueOrDefault(name);
+
+    internal static bool IsV21HardwareWord(string? name, string? rid) => (name, rid) is
+        ("HW_ANY", "0x02000090") or ("HW_IOSYSTEM", "0x02000091") or ("HW_IO", "0x02000095")
+        or ("HW_INTERFACE", "0x0200009B") or ("CONN_OUC", "0x020000AA");
+
+    // Bits covers the whole value. DBB on a multi-byte value identifies its first stored byte.
     internal static DbValueType? Scalar(string name)
     {
-        (int width, string? unit) = name switch
-        {
-            "Bool" => (1, "X"),
-            "Byte" or "Char" or "SInt" or "USInt" => (8, "B"),
-            "Int" or "UInt" or "Word" or "S5Time" or "Date" => (16, "W"),
-            "DWord" or "DInt" or "UDInt" or "Real" or "Time" or "Time_Of_Day" or "TOD" => (32, "D"),
-            "WChar" => (16, null),
-            "Date_And_Time" or "DT" => (64, "X"),
-            "LInt" or "ULInt" or "LWord" or "LReal"
-                or "LTime" or "LTOD" or "LTime_Of_Day" or "LDT" or "LDate_And_Time" => (64, null),
-            "DTL" => (96, null),
-            _ => (0, null)
-        };
-        if (width != 0)
-            return new(name, width, unit, false);
+        if (FixedScalar(name) is { } scalar && scalar.Name == name) return scalar;
 
         var match = StringType().Match(name);
         if (!match.Success)
             return null;
-        var wide = match.Groups[1].Value == "WString";
+        var wide = match.Groups[1].Value.Equals("WString", StringComparison.OrdinalIgnoreCase);
         int capacity = 254;
         if (match.Groups[2].Success &&
             !int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out capacity))
@@ -41,10 +52,13 @@ internal static partial class DbTypes
         if (capacity > (wide ? 16382 : 254))
             throw new InvalidDataException($"Unsupported string capacity in {name}.");
         long bytes = wide ? 4 + 2L * capacity : 2L + capacity;
-        return new(name, bytes * 8, wide ? null : "X", true);
+        // DBB identifies the first byte of the string header, for either character width.
+        return new(name, bytes * 8, "B", true);
     }
 
-    [GeneratedRegex(@"\A(W?String)(?:\[([0-9]+)\])?\z", RegexOptions.CultureInvariant)]
+    internal static bool IsString(string type) => StringType().IsMatch(type);
+
+    [GeneratedRegex(@"\A(W?String)(?:\[([0-9]+)\])?\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex StringType();
 }
 

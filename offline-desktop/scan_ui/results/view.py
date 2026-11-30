@@ -2,7 +2,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QStyledItemDelegate, QTableView
 
-from .model import PLC_COLUMN, display_value
+from .model import ADDRESS, ALARM, CHECK, DATA_TYPE, OFFSET, PLC_COLUMN, SYMBOL, TREND, display_value
 
 
 INK = QColor("#263140")
@@ -70,8 +70,8 @@ class PointCell(QStyledItemDelegate):
         elif text := display_value(row, column):
             data_rect = rect.adjusted(6, 0, -5, 0)
             painter.setPen(INK)
-            painter.setFont(self.data_font if column in (1, 2, 3) else option.font)
-            if column in (4, 5):
+            painter.setFont(self.data_font if column in (SYMBOL, ADDRESS, OFFSET, DATA_TYPE) else option.font)
+            if column in (ALARM, TREND):
                 painter.setPen(ACCENT if text == "T" else LOW)
                 painter.drawText(data_rect, Qt.AlignmentFlag.AlignCenter, "✓" if text == "T" else "–")
             else:
@@ -115,7 +115,8 @@ class PointTable(QTableView):
         header.setMinimumSectionSize(28)
         self._symbol_width = 0
         self._sizing = False
-        for column, width in ((0, 32), (2, 118), (3, 69), (4, 48), (5, 48), (PLC_COLUMN, 86)):
+        for column, width in ((CHECK, 32), (ADDRESS, 164), (OFFSET, 72), (DATA_TYPE, 119),
+                              (ALARM, 48), (TREND, 48), (PLC_COLUMN, 86)):
             self.setColumnWidth(column, width)
         header.moveSection(header.visualIndex(PLC_COLUMN), 1)
         self.setColumnHidden(PLC_COLUMN, True)

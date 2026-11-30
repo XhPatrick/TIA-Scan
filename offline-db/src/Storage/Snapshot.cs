@@ -11,10 +11,9 @@ internal static partial class Snapshot
 {
     private const int ApplicationId = 0x53534442; // SSDB
     private const int FormatVersion = 1;
-    private const string Columns = "b.plc,b.db_number,b.db_name,l.section,l.path,l.symbol,l.data_type,l.layout_bit,"
-        + Address + " AS absolute_address," + AddressStatus;
-    private const string StoredLeaves = "l.rowid,l.block_id,l.section,l.path,l.symbol,l.data_type,l.layout_bit,"
-        + Address + "," + AddressStatus;
+    private const string LeafColumns = "l.section,l.path,l.symbol,l.data_type,l.layout_bit,l.absolute_address,l.address_status";
+    private const string Columns = "b.plc,b.db_number,b.db_name," + LeafColumns;
+    private const string StoredLeaves = "l.rowid,l.block_id," + LeafColumns;
     private const string MemberSource = " FROM blocks b JOIN leaves l ON l.block_id=b.id";
     private const string MemberOrder = " ORDER BY b.plc,b.db_number,l.path";
     private static readonly JsonWriterOptions JsonOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -126,7 +125,11 @@ internal static partial class Snapshot
         {
             DataSource = FileUri(path), Mode = mode, Pooling = false, ForeignKeys = true
         }.ToString());
-        try { db.Open(); return db; }
+        try
+        {
+            db.Open();
+            return db;
+        }
         catch { db.Dispose(); throw; }
     }
 
@@ -145,7 +148,10 @@ internal static partial class Snapshot
                 write(db);
                 using var cmd = db.CreateCommand();
                 // Leaves are immutable once published. Older readers ignore this format-1 metadata table.
-                cmd.CommandText = "CREATE TABLE IF NOT EXISTS main.db_operand_policy_v1 (version INTEGER PRIMARY KEY)";
+                cmd.CommandText = $"""
+                    CREATE TABLE IF NOT EXISTS main.db_operand_policy_v1 (version INTEGER PRIMARY KEY);
+                    INSERT OR IGNORE INTO main.db_operand_policy_v1 VALUES({OperandPolicy});
+                    """;
                 cmd.ExecuteNonQuery();
                 cmd.CommandText = """
                     SELECT project_name,project_version,is_subset,(SELECT count(*) FROM blocks WHERE db_number<>0),

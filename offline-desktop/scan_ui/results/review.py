@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from ..files import write_output
 from ..i18n import tr
 from .filters import FIELDS
-from .model import BATCH, PLC_COLUMN, batch_start
+from .model import BATCH, PLC_COLUMN, batch_start, display_address
 
 
 BLOCK_FIELDS = ("block_plc", "db_number")
@@ -169,7 +169,7 @@ class Review(QObject):
             if before is not None:
                 before.result()
             if len(ids) == length and not uncertain:
-                session.review(self.engine, None, action="pick_ids", ids=ids, picked=picked)
+                session.review(self.engine, None, action="pick_ids", ids=ids, picked=picked, **filters)
                 return None
             value = picked
             if uncertain:
@@ -232,7 +232,7 @@ class Review(QObject):
         if not self.page.get("checked_count"):
             return
         source = self.session.path
-        fields = ["symbolicAddress", "absoluteAddress", "dataType", "alarm", "trend"]
+        fields = ["symbolicAddress", "absoluteAddress", "offset", "dataType", "alarm", "trend"]
         if not self.panel.table.isColumnHidden(PLC_COLUMN):
             fields.insert(0, "plcName")
 
@@ -245,6 +245,8 @@ class Review(QObject):
                 with path.open(encoding="utf-8-sig", newline="") as stream:
                     for row in csv.DictReader(stream):
                         job.check()
+                        row["absoluteAddress"] = display_address(row["absoluteAddress"], row["dataType"])
+                        row["offset"] = f'{row["ioOffset"]}.{row["bitOffset"] or "0"}' if row["ioOffset"] else ""
                         writer.writerow([row[field] for field in fields])
             return text.getvalue().removesuffix("\r\n")
 

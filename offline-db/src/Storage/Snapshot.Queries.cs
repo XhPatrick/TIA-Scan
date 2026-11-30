@@ -144,17 +144,7 @@ internal static partial class Snapshot
             }
             terms.Add("l.symbol IN (" + string.Join(',', parameters) + ")");
         }
-        if (filters.Address is { } address)
-        {
-            const string exact = "l.absolute_address IN ($address,'%'||$address)";
-            bool recoverable = address.StartsWith("DB", StringComparison.Ordinal) &&
-                (address.EndsWith(".0", StringComparison.Ordinal) || address.Contains(".DBW", StringComparison.Ordinal));
-            string match = recoverable
-                ? "b.db_number=CAST(substr($address,3) AS INTEGER) AND (" + exact + " OR (" + MissingAddress
-                    + " AND " + RecoveredAddress + "=$address))"
-                : exact;
-            Add(match, "$address", address);
-        }
+        Add("l.absolute_address=$address", "$address", filters.Address);
         Add("instr(l.symbol,$fragment)>0", "$fragment", filters.Contains);
         return terms.Count == 0 ? "" : " WHERE " + string.Join(" AND ", terms);
     }

@@ -53,9 +53,8 @@ internal sealed record Filters(string? Plc, int? Db, string? Symbol, string? Add
                 throw new ArgumentException($"无效的 DB 编号 {number}");
             db = value;
         }
-        var address = options.GetValueOrDefault("--address")?.Trim().ToUpperInvariant();
-        if (address?.StartsWith("%DB", StringComparison.Ordinal) == true) address = address[1..];
-        if (address?.StartsWith("P#DB", StringComparison.Ordinal) == true) address = address[2..];
+        var address = options.GetValueOrDefault("--address");
+        if (address != null && Snapshot.TrySearchAddress(address, out var normalized)) address = normalized;
         return new(options.GetValueOrDefault("--plc"), db, options.GetValueOrDefault("--symbol"),
             address, options.GetValueOrDefault("--contains"));
     }

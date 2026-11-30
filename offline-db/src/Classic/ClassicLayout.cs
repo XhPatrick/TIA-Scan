@@ -255,7 +255,7 @@ internal static partial class ClassicLayout
                 Kind.Byte or Kind.Char => (8, "B"),
                 Kind.Word or Kind.Int or Kind.Date or Kind.S5Time => (16, "W"),
                 Kind.DWord or Kind.DInt or Kind.Real or Kind.TOD or Kind.Time => (32, "D"),
-                Kind.String => ((node.Argument + 2) * 8, "X"),
+                Kind.String => ((node.Argument + 2) * 8, "B"),
                 Kind.DT => (64, "X"), Kind.Pointer => (48, null), Kind.Any => (80, null),
                 _ => (16, null)
             };

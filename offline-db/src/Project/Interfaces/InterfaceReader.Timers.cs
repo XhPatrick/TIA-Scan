@@ -104,11 +104,7 @@ internal static partial class NativeProject
             {
                 var counter = Load(declaration);
                 string countType = dcounter ? "DInt" : "Int";
-                var fields = counter.Elements("Member").Select(f =>
-                    ((string?)f.Attribute("Name"), (string?)f.Attribute("Type"), (string?)f.Attribute("MFlags")));
-                if (!fields.SequenceEqual([("CU", "Bool", "7"), ("CD", "Bool", "7"), ("R", "Bool", "7"),
-                    ("LD", "Bool", "7"), ("QU", "Bool", "7"), ("QD", "Bool", "7"), ("PV", countType, "7"), ("CV", countType, "7")]))
-                    throw new NotSupportedException("未知的 IEC_COUNTER 系统接口。");
+                CheckCounterFields(counter, countType);
                 if (!optimized && ((int?)counter.Element("Offsets")?.Attribute("stdSize") != 48
                     || !counter.Elements("Member").Select(m => (int?)m.Attribute("StdO"))
                         .SequenceEqual([0, 1, 2, 3, 4, 5, 16, 32])))
@@ -116,6 +112,15 @@ internal static partial class NativeProject
                 return counter;
             }
             throw new NotSupportedException($"尚未核验 IEC 系统实例 {label} 的可见成员。");
+        }
+
+        private static void CheckCounterFields(XElement counter, string countType)
+        {
+            var fields = counter.Elements("Member").Select(f =>
+                ((string?)f.Attribute("Name"), (string?)f.Attribute("Type"), (string?)f.Attribute("MFlags")));
+            if (!fields.SequenceEqual([("CU", "Bool", "7"), ("CD", "Bool", "7"), ("R", "Bool", "7"),
+                ("LD", "Bool", "7"), ("QU", "Bool", "7"), ("QD", "Bool", "7"), ("PV", countType, "7"), ("CV", countType, "7")]))
+                throw new NotSupportedException("未知的 IEC_COUNTER 系统接口。");
         }
 
         private static XElement TimerInterface(XElement native, string hiddenFlags = "4112")

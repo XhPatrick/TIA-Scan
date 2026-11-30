@@ -318,7 +318,10 @@ class Workspace(QMainWindow):
     def _open_project(self, identity, plc=None):
         blocks = self.blocks
         if plc is not None and blocks:
-            blocks = [block for block in blocks if block["plc"] == plc] or None
+            blocks = [block for block in blocks if block["plc"] == plc]
+            if not blocks:
+                self.status.report("当前扫描范围未包含 {plc} 的数据块，请重新选择 PLC 或调整扫描范围", plc=plc)
+                return
         options = dict(blocks=blocks, plc=plc, standard_only=False, rules=self.review.rules)
         self._open_source(identity["path"], options)
 

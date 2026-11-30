@@ -82,7 +82,11 @@ internal static partial class ClassicReader
     private static DbMember? GlobalMember(ClassicSymbol symbol)
     {
         if (Snapshot.TryDbOperand(symbol.Operand, 0, out var address, out var bit))
-            return new("Global", symbol.Name, symbol.Name, symbol.DataType, bit, address, "absolute");
+        {
+            address = Snapshot.TypedOperand(address!, symbol.DataType, bit);
+            return new("Global", symbol.Name, symbol.Name, symbol.DataType, address == null ? null : bit,
+                address, address == null ? "symbolic-only" : "absolute");
+        }
         return TimerOrCounter().IsMatch(symbol.Operand)
             ? new("Global", symbol.Name, symbol.Name, symbol.DataType, null, null, "symbolic-only") : null;
     }

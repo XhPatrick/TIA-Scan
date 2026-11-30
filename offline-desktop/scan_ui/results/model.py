@@ -6,9 +6,9 @@ from ..i18n import tr
 
 BATCH = 500
 KEEP_PAGES = 6
-HEADERS = ("", "符号地址", "绝对地址", "类型", "报警", "趋势", "PLC")
-PLC_COLUMN = HEADERS.index("PLC")
-DISPLAY_FIELDS = (None, "symbol", "absolute_address", "data_type", "alarm", "trend", "plc")
+HEADERS = ("", "符号地址", "绝对地址", "偏移量", "类型", "报警", "趋势", "PLC")
+CHECK, SYMBOL, ADDRESS, OFFSET, DATA_TYPE, ALARM, TREND, PLC_COLUMN = range(len(HEADERS))
+DISPLAY_FIELDS = (None, "symbol", "absolute_address", "layout_bit", "data_type", "alarm", "trend", "plc")
 
 
 def batch_start(row):
@@ -20,11 +20,22 @@ def offset(row):
     return f"{bit // 8}.{bit % 8}" if bit is not None else ""
 
 
+def display_address(address, data_type):
+    # The DT watch operand is a pointer to the start of the eight-byte value.
+    if address and ".DBX" in address and data_type.upper() in ("DT", "DATE_AND_TIME"):
+        return "P#" + address
+    return address or ""
+
+
 def display_value(row, column):
-    if row is None or column == 0:
+    if row is None or column == CHECK:
         return ""
+    if column == OFFSET:
+        return offset(row)
     value = row[DISPLAY_FIELDS[column]]
-    if column in (4, 5):
+    if column == ADDRESS:
+        return display_address(value, row["data_type"])
+    if column in (ALARM, TREND):
         return "T" if value else "F"
     return value or ""
 
@@ -52,7 +63,7 @@ class Points(QAbstractTableModel):
         if role == Qt.ItemDataRole.ToolTipRole:
             return tr("勾选或取消当前筛选的全部点位") if section == 0 else tr(HEADERS[section])
         if role == Qt.ItemDataRole.TextAlignmentRole:
-            horizontal = Qt.AlignmentFlag.AlignHCenter if section in (0, 4, 5) else Qt.AlignmentFlag.AlignLeft
+            horizontal = Qt.AlignmentFlag.AlignHCenter if section in (CHECK, ALARM, TREND) else Qt.AlignmentFlag.AlignLeft
             return int(horizontal | Qt.AlignmentFlag.AlignVCenter)
 
     def member(self, index):
@@ -82,19 +93,22 @@ class Points(QAbstractTableModel):
         if row is None:
             return None
         if role == Qt.ItemDataRole.ToolTipRole:
-            if column == 1:
+            if column == SYMBOL:
                 return f'{row["plc"]} / {row["symbol"]}'
-            if column == 2:
+            if column == ADDRESS:
                 position = offset(row)
                 detail = tr("偏移 {position}", position=position) if position else ""
                 group = f'DB{row["db_number"]}' if row["db_number"] else row["db_name"]
-                parts = (f'{row["plc"]} / {group}', row["absolute_address"], detail)
+                address = display_value(row, ADDRESS)
+                if ".DBB" in address:
+                    address = tr("{data_type} 的起始字节 {address}", data_type=row["data_type"], address=address)
+                parts = (f'{row["plc"]} / {group}', address, detail)
                 return " · ".join(part for part in parts if part)
-            if column in (3, PLC_COLUMN):
+            if column in (OFFSET, DATA_TYPE, PLC_COLUMN):
                 return display_value(row, column)
         if role == Qt.ItemDataRole.DisplayRole:
             return display_value(row, column)
-        if role == Qt.ItemDataRole.TextAlignmentRole and column in (4, 5):
+        if role == Qt.ItemDataRole.TextAlignmentRole and column in (ALARM, TREND):
             return int(Qt.AlignmentFlag.AlignCenter)
 
     def reset(self, page):

@@ -19,6 +19,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import struct
 import subprocess
 import tempfile
 
@@ -77,6 +78,43 @@ def drums(rows):
     require(mask == reference, f"matrix addresses differ from STEP 7 ({len(mask)}/1024 present)")
 
 
+def check_global_operand_widths(engine, source, directory):
+    copied = directory / "symbol-widths"
+    shutil.copytree(source.parent, copied)
+    table = copied / "YDBs/81/SYMLIST.DBF"
+    data = bytearray(table.read_bytes())
+    count, header, record = struct.unpack_from("<IHH", data, 4)
+    fields = {}
+    start = 1
+    for pos in range(32, header - 1, 32):
+        field = data[pos:pos+11].split(b"\0")[0].decode("ascii")
+        length = data[pos+16]
+        fields[field] = (start, length)
+        start += length
+    cases = [
+        ("GoodBit", "DB6.DBX1.7", "BOOL", 15, "DB6.DBX1.7"),
+        ("WrongBool", "DB6.DBW0", "BOOL", None, None),
+        ("WrongReal", "DB6.DBB4", "REAL", None, None),
+        ("WrongWChar", "DB6.DBB2", "WCHAR", None, None),
+        ("Stamp", "DB6.DBX8.0", "DT", 64, "DB6.DBX8.0"),
+        ("WrongStamp", "DB6.DBX8.1", "DT", None, None),
+        ("Header", "DB6.DBX16.0", "STRING[8]", 128, "DB6.DBB16"),
+        ("LongValue", "DB6.DBB32", "LREAL", 256, "DB6.DBB32"),
+    ]
+    rows = [header + i * record for i in range(count) if data[header + i * record] == 32]
+    require(len(rows) >= len(cases), "water project has too few active symbols")
+    for pos, (name, operand, dtype, _, _) in zip(rows, cases):
+        for field, value in (("_SKZ", name), ("_OPIEC", operand), ("_DATATYP", dtype)):
+            offset, width = fields[field]
+            data[pos+offset:pos+offset+width] = value.encode("ascii").ljust(width)
+    table.write_bytes(data)
+    snapshot = directory / "symbol-widths.sqlite"
+    run(engine, "read", copied / source.name, snapshot)
+    points = {path: (bit, address) for db, path, _, bit, address in members(snapshot) if db == 0}
+    for name, _, _, bit, address in cases:
+        require(points.get(name) == (bit, address), f"wrong global operand for {name}: {points.get(name)}")
+
+
 def check_short_bool_rows(engine, source, directory):
     # Synthetic guard case: change the bounds in the source AND the compiled
     # descriptors. Fifteen bits still fit two bytes, so block size alone agrees.
@@ -130,6 +168,7 @@ def check(engine, source, verify, directory):
                 "timers have neither a DB number nor a DB address")
         require(any(row["symbolicAddress"] == "1池出药阀开故障延时" for row in exported),
                 "missing symbolic timer in scoped export")
+        check_global_operand_widths(engine, source, directory)
     if verify == drums:
         check_short_bool_rows(engine, source, directory)
     print(f"{source.name}: {len(rows)} members verified")

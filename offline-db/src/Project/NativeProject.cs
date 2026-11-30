@@ -126,8 +126,8 @@ internal static partial class NativeProject
             string name = Text(data, 84, 31);
             var relations = Relations(data, 132);
             var owner = One(relations, 0x1200c);
-            if (identity.Version == V19.Version && owner.Type == 0x21016
-                && index.IsV19LibraryMasterCopy(key, owner, relations)) continue;
+            if (identity.Version is V19.Version or V21.Version && owner.Type == 0x21016
+                && index.IsLibraryMasterCopy(key, owner, relations)) continue;
             var cpu = One(relations, Owner);
             if (owner != project || cpu.Type != Cpu || cpu != One(relations, Target))
                 throw new NotSupportedException($"DB{number} {name} 的 PLC 归属无法确认。");
@@ -170,10 +170,14 @@ internal static partial class NativeProject
                     if (item.Type == key.Type && !members.Add(item))
                         throw new InvalidDataException($"目录 {folder} 重复引用同一数据块。");
                 bool v14Group = IsV14SubfolderVector(directory, identity.Version);
+                bool v20UserFolder = NativeIndex.IsV20UserFolder(directory, identity.Version);
                 var path = key.Type == TechnologyDb ? TechnologyFolder(directory, project, cpu)
-                    : inventory || v14Group ? UserGroupPath(index, directory, project, cpu, identity.Version) : [];
+                    : inventory || v14Group || v20UserFolder
+                        ? UserGroupPath(index, directory, project, cpu, identity.Version) : [];
                 if (v14Group && path.Length == 0)
                     throw new InvalidDataException($"V14 程序组 {folder} 未连接到所属 PLC 的程序根目录。");
+                if (v20UserFolder && Text(directory, 60, 18) == "ProgramBlocksFolder.Subfolder" && path.Length == 0)
+                    throw new InvalidDataException($"V20 程序组 {folder} 未连接到所属 PLC 的程序根目录。");
                 group = (members, path);
                 folderMembers.Add(groupKey, group);
             }
@@ -198,7 +202,7 @@ internal static partial class NativeProject
         List<string> names = [];
         HashSet<ObjectId> visited = [];
         while (folder[26] == 9 || NativeIndex.IsEarlyRootVector(folder, version) || IsV14SubfolderVector(folder, version)
-            || NativeIndex.IsV19FolderVector(folder, version))
+            || NativeIndex.IsProgramFolderVector(folder, version))
         {
             var current = Id(folder, 4);
             if (!visited.Add(current)) throw new InvalidDataException("工程程序组存在循环引用。");
@@ -240,13 +244,16 @@ internal static partial class NativeProject
             if (template is { Type: not 0x221001 })
                 throw new InvalidDataException($"{name} 的 FB 模板引用不符。");
             if (relations.Any(r => r.Kind == InstanceOfUdt) && (identity.Version == V19.Version
+                || identity.Version == V21.Version && !optimized && Text(index.Read(cpu), 64, 38) == "S71500.CPU"
+                    && relations.Any(r => r.Kind == InstanceOfUdt && r.Id.Type == 0x221003)
                 || optimized && (identity.Version == V21.Version
                     || identity.Version == V18.Version && Text(index.Read(cpu), 64, 38) == "ET200SP.CPU")))
             {
                 if (template != null)
                     throw new InvalidDataException($"{plc} / {name} [DB{number}] 同时引用 FB 与 UDT 模板。");
                 var udt = One(relations, InstanceOfUdt);
-                if (udt.Type == 0x221003) template = udt;
+                if (udt.Type == 0x221003 || udt.Type == 0x221004 && optimized && identity.Version == V21.Version)
+                    template = udt;
                 else if (!(identity.Version == V19.Version && udt.Type == 0x221004))
                     throw new InvalidDataException($"{name} 的 UDT 模板引用不符。");
             }
@@ -263,11 +270,15 @@ internal static partial class NativeProject
             }
             if (extendedInterface && !optimized)
             {
+                bool allowStructArray = identity.Version == V21.Version && Text(index.Read(cpu), 64, 38) == "S71500.CPU";
                 foreach (var declaration in parts.Values)
-                    ValidateStandardInterface(declaration, name);
+                    // These verified library FBs have a volatile extent and no fixed DB bytes.
+                    if ((bool?)declaration.Attribute("VerifiedVolatileFb") != true)
+                        ValidateStandardInterface(declaration, name, allowStructArray);
                 if (!(identity.Version == V20.Version && template is { Type: 0x221001 } &&
-                      parts.Count == 0 && IsEmptyFbDeclaration(root, optimized: false)))
-                    ValidateStandardInterface(root, name);
+                      (parts.Count == 0 && IsEmptyFbDeclaration(root, optimized: false)
+                       || (bool?)root.Attribute("V20VolatileParent") == true)))
+                    ValidateStandardInterface(root, name, allowStructArray);
             }
             yield return new BlockInput(plc, name, number, optimized, root, parts)
             {
@@ -298,12 +309,14 @@ internal static partial class NativeProject
                 && (string?)s.Attribute("StdO") == "0");
     }
 
-    private static void ValidateStandardInterface(XElement root, string name)
+    private static void ValidateStandardInterface(XElement root, string name, bool allowStructArray)
     {
         if (root.Element("Offsets")?.Attribute("stdSize") == null)
             throw new NotSupportedException($"{name} 的标准接口缺少编译尺寸。");
         var types = root.Elements("Externals").Elements("ExternalType").ToArray();
-        if (types.Any(t => (string?)t.Attribute("BlockClass") != "UDT"))
+        if (types.Any(t => (string?)t.Attribute("BlockClass") != "UDT" &&
+            !((string?)t.Attribute("BlockClass") == "FB"
+                && (t.Attribute("UserFbNumber") != null || (bool?)t.Attribute("VerifiedVolatileFb") == true))))
             throw new NotSupportedException($"{name} 引用了尚未核验标准偏移的嵌套 FB 或系统类型。");
         foreach (var member in root.Descendants("Member"))
         {
@@ -311,6 +324,12 @@ internal static partial class NativeProject
                 || !type.StartsWith("Array[", StringComparison.OrdinalIgnoreCase)) continue;
             string element = ElementType(type);
             if (DbTypes.Scalar(element) != null) continue;
+            // MergeMembers has bound the part by slot and ParentId. Its stdSize is
+            // the element extent in bits; DbArray rounds that extent to a word.
+            if (allowStructArray && element == "Struct" && member.Attribute("SubPartIndex") != null
+                && member.Elements("Member").Any() && member.Elements("Offsets").ToArray() is [var layout]
+                && (long?)layout.Attribute("stdSize") is > 0)
+                continue;
             // Referenced UDTs and system timers both carry their compiled element size.
             if (member.Attribute("SubPartIndex") is { } slot && types.Any(t =>
                 (string?)t.Attribute("SubPartIndex") == slot.Value
@@ -332,7 +351,7 @@ internal static partial class NativeProject
             throw new NotSupportedException("未知的程序目录类型。");
         if (directory[26] != 0x2c && !NativeIndex.IsEarlyRootVector(directory, version)
             && !NativeIndex.IsEarlyResourceVector(directory, version) && !IsV14SubfolderVector(directory, version)
-            && !NativeIndex.IsV19FolderVector(directory, version))
+            && !NativeIndex.IsProgramFolderVector(directory, version))
             return Relations(directory, 76).Where(r => r.Kind == 0x22013).Select(r => r.Id).ToList();
 
         return ObjectVector(directory, 76);

@@ -17,6 +17,12 @@ internal static partial class NativeProject
 
         private XElement? ReadInstance(ObjectId key, ObjectId? block, ObjectId? template, ObjectId[] slots, XElement? root)
         {
+            if (optimizedV21 && template is { Type: 0x221004 } systemType && block is { } systemDb)
+            {
+                if (root != null || slots is not [{ Type: Interface } declaration])
+                    throw new NotSupportedException($"系统类型实例 {key} 缺少唯一的无覆盖接口。");
+                return ReadV21IecInstance(systemDb, key, systemType, declaration);
+            }
             XName instanceValues = XName.Get("Values", "http://schemas.siemens.com/Simatic/ES/11/BlockInterface/Values/V11_01.xsd");
             if (s71500V16 && optimized && template == null && block is { } timerDb
                 && (root == null || root.Name == instanceValues) && slots is [{ Type: Interface } timer]
@@ -42,8 +48,10 @@ internal static partial class NativeProject
                 && root?.Name == instanceValues && template == null
                 && slots is [{ Type: Interface } connectionType] && Text(index.Read(connectionType), 44, 6) == ConnectionIpV4;
             bool et200UdtInstance = optimizedEt200V18 && template is { Type: 0x221003 };
-            bool initializedSafety = optimizedS71500V18 && root?.Name == instanceValues
-                && template is { Type: 0x221001 } initializedFb && Text(index.Read(initializedFb), 72, 40) == "FB.Safety";
+            bool initializedSafety = (optimizedS71500V18 && root?.Name == instanceValues
+                    || (optimized && V19S71500 || optimizedV20SafetyCpu || optimizedV21S71500) && (root == null || root.Name == instanceValues))
+                && template is { Type: 0x221001 } initializedFb && Text(index.Read(initializedFb), 72, 40) == "FB.Safety"
+                && (optimizedS71500V18 || IsGeneratedSafetyName(Text(index.Read(initializedFb), 72, 30)));
             bool directIecValues = projectVersion == V17.Version && optimized && template == null && !connectionValues
                 && block.HasValue && root?.Name == instanceValues;
             var realPreset = optimizedV18Family == "S71200.CPU" && template is { Type: 0x221001 }
@@ -82,7 +90,7 @@ internal static partial class NativeProject
                 bool v16ClassicCandidate = system && root == null && template is { Type: 0x221001 }
                     && projectVersion == V16.Version && !optimized && Text(index.Read(cpu), 64, 38) == "S7300.CPU";
                 bool v14DirectSystemCandidate = optimizedS71200V14 && system && root == null && template is { Type: 0x221001 };
-                string libraryLabel = v16ClassicCandidate || system && optimized && (optimizedV21 || v14DirectSystemCandidate
+                string libraryLabel = v16ClassicCandidate || system && optimized && (optimizedV21 || optimizedV20SafetyCpu || v14DirectSystemCandidate
                     || v15SerialCandidate || optimizedS71500V15 || s71500V16 || projectVersion is V17.Version or V18.Version or V19.Version)
                     ? Text(declaration, 44, 6) : "";
                 bool early1500Library = system && optimized && (optimizedS71500V18
@@ -126,8 +134,9 @@ internal static partial class NativeProject
                         when early1500Library => "MBSERVER",
                     "_BIVE:MB_CLIENT_FB_1084_S71500/6.0.55/ca714ae2-9a84-4809-80bb-a01a13c98e7f"
                         when early1500Library && projectVersion == V17.Version => "MB_CLIENT_FB_1084_S71500",
-                    "_BIVE:MB_CLIENT_FB_1084_S71500/4.1.15/9ca4e87a-e4ac-40dd-90d2-99fec5e6de6c"
-                        when optimized && V19S71500 => "MB_CLIENT_FB_1084_S71500",
+                    V21ModbusClient when optimized && V19S71500 || optimizedV21S71500 && root == null
+                        && (string?)Payload(declaration, true)?.Element("Offsets")?.Attribute("CRC") == "0x576CD5DC"
+                        => "MB_CLIENT_FB_1084_S71500",
                     "_BIVE:MB_CLIENT/6.0.55/ca714ae2-9a84-4809-80bb-a01a13c98e7f"
                         when projectVersion is V17.Version or V18.Version && Text(index.Read(cpu), 64, 38) == "S71200.CPU" => "MB_CLIENT",
                     "_BIVE:R_TRIG_1200/1.0.3/0878877c-7401-11e1-9706-a2f44724019b"
@@ -144,10 +153,15 @@ internal static partial class NativeProject
                     && template is { Type: 0x221001 } classicFb && Text(index.Read(cpu), 64, 38) == "S7300.CPU"
                     && Text(declaration, 44, 6) == ClassicModbusPn)
                     root = ClassicModbusInterface(target, key, classicFb);
-                else if ((optimizedS71500V18 || optimized && V19S71500) && template is { Type: 0x221001 } safetyFb
+                else if ((optimizedS71500V18 || optimized && V19S71500 || initializedSafety
+                        || system && (optimizedV21S71500 && IsV21SafetyInstance(libraryLabel) || optimizedV20SafetyCpu && IsV20SafetyInstance(libraryLabel)))
+                    && template is { Type: 0x221001 } safetyFb
                     && (initializedSafety || system && libraryLabel.StartsWith("_BIVE:F_", StringComparison.Ordinal)
                         && Text(index.Read(safetyFb), 72, 40) == "FB.Safety"))
                 {
+                    if (root?.Name == instanceValues && (optimizedV21S71500 || optimizedV20SafetyCpu || V19S71500) && root.Elements().Any(v =>
+                            v.Name != instanceValues.Namespace + "V" || v.HasElements || v.Attribute("p") == null || v.Attribute("v") == null))
+                        throw new InvalidDataException($"安全实例 {key} 的初值含未知声明。");
                     root = ReadSafetyInstance(key, target, declaration, safetyFb, system);
                 }
                 else if (directSystem is { } registered && template is { Type: 0x221001 } systemFb)
@@ -217,7 +231,7 @@ internal static partial class NativeProject
                         || (libraryFb is "MBSERVER" or "MB_SERVER" && (Text(program, 72, 30) != "MB_SERVER"
                             || U32(Segment(program, 104), 33) != 1085))
                         || (libraryFb is "MB_CLIENT" or "MB_CLIENT_FB_1084_S71500" && (Text(program, 72, 30) != "MB_CLIENT"
-                            || U32(Segment(program, 104), 33) != 1084))
+                            || U32(Segment(program, 104), 33) != 1084 || optimizedV21S71500 && One(links, Owner) != cpu))
                         || (libraryFb is "R_TRIG_1200" or "R_TRIG_1500" && (Text(program, 72, 30) != "R_TRIG"
                             || U32(Segment(program, 104), 33) != 1001 || One(links, 0x12003) != cpu))
                         || (libraryFb is "TSEND_C" or "TRCV_C" && (Text(program, 72, 30) != libraryFb
@@ -275,6 +289,10 @@ internal static partial class NativeProject
                     else
                         throw new NotSupportedException($"尚未核验优化系统实例 {label} 的可见成员。");
                 }
+                else if (system && root == null && !optimized && projectVersion == V17.Version
+                    && Text(declaration, 44, 6) == ClassicUsend && template is { Type: 0x221001 } usend
+                    && Text(index.Read(cpu), 64, 38) is "PC.CPU.WinLC" or "S7400.CPU.Unspecific")
+                    root = ReadClassicUsend(block.Value, key, usend, target, declaration);
                 else if (et200UdtInstance && system && template is { } userType)
                     root = ReadBoundUdtCopy(key, target, userType, declaration, fbOwners);
                 else if ((optimizedS71500V18 || optimizedS71200V17 && libraryLabel.StartsWith("xBIVE:", StringComparison.Ordinal))
@@ -319,6 +337,10 @@ internal static partial class NativeProject
                         if (owner.Type == 0x221003)
                         {
                             CheckTarget(ownerLinks, true);
+                            if (standardV21S71500 && (Text(program, 80, 41) != "UDT"
+                                || !Relations(program, 128).Contains((0x222017u, block.Value))
+                                || !Relations(declaration, 76).Contains((0x222610u, key))))
+                                throw new InvalidDataException($"标准 UDT {owner} 未绑定当前 DB 及其实例接口。");
                             if (et200UdtInstance && !Relations(declaration, 76).Contains((0x222610u, key)))
                                 throw new InvalidDataException($"UDT 当前接口 {target} 未指回数据块接口 {key}。");
                         }
@@ -347,6 +369,11 @@ internal static partial class NativeProject
                     {
                         var values = root;
                         root = Load(target, compactSystemFb: system);
+                        if (verifiedV20StandardFbs.Contains(target))
+                            VerifyV20InstanceImage(block.Value, root);
+                        if (projectVersion == V20.Version && (bool?)root.Attribute("V20CompactIo") == true
+                            && !Relations(declaration, 76).Contains((0x222610u, key)))
+                            throw new InvalidDataException($"优化 FB 声明未指回当前实例 {key}。");
                         if (classicPrintValues) CheckPrintValues(values!, root);
                         if (v14TimerValues)
                         {

@@ -5,25 +5,35 @@ namespace Ss.OfflineDb;
 
 internal static partial class Snapshot
 {
-    private static string ReviewWhere(SqliteConnection db, ReviewRequest request, string schema = "main")
+    private static string ReviewBlockScope(SqliteConnection db, ReviewRequest request)
     {
-        string where = Included;
-        if (request.OnlyChecked) where += " AND r.picked=1";
-        if (request.AlarmOnly) where += " AND r.alarm=1";
-        if (request.TrendOnly) where += " AND r.trend=1";
+        string where = "";
         if (request.Plc is { Length: > 0 } plc)
         {
             db.CreateFunction("review_plc", () => plc, isDeterministic: true);
             where += " AND b.plc=review_plc()";
         }
-        if (request.DbNumber is int number && request.BlockPlc is { Length: > 0 } blockPlc)
+        if (request.DbNumber is int number)
         {
             db.CreateFunction("review_block_number", () => number, isDeterministic: true);
-            db.CreateFunction("review_block_plc", () => blockPlc, isDeterministic: true);
-            where += " AND b.db_number=review_block_number() AND b.plc=review_block_plc()";
+            where += " AND b.db_number=review_block_number()";
         }
+        if (request.BlockPlc is { Length: > 0 } blockPlc)
+        {
+            db.CreateFunction("review_block_plc", () => blockPlc, isDeterministic: true);
+            where += " AND b.plc=review_block_plc()";
+        }
+        return where;
+    }
+
+    private static string ReviewWhere(SqliteConnection db, ReviewRequest request, string blockScope, string schema = "main")
+    {
+        string where = Included + blockScope;
+        if (request.OnlyChecked) where += " AND r.picked=1";
+        if (request.AlarmOnly) where += " AND r.alarm=1";
+        if (request.TrendOnly) where += " AND r.trend=1";
         if (request.HasAddress is bool hasAddress)
-            where += (hasAddress ? " AND " : " AND NOT ") + "(l.absolute_address IS NOT NULL OR " + MissingAddress + ")";
+            where += " AND l.absolute_address IS " + (hasAddress ? "NOT NULL" : "NULL");
         if (request.DataType is { Length: > 0 } type)
         {
             db.CreateFunction("review_data_type", () => type, isDeterministic: true);
@@ -32,6 +42,11 @@ internal static partial class Snapshot
 
         string query = (request.Query ?? "").Trim();
         if (query.Length == 0) return where;
+        if (TrySearchAddress(query, out string? address))
+        {
+            db.CreateFunction("review_address", () => address, isDeterministic: true);
+            return where + " AND l.absolute_address=review_address()";
+        }
         if (query.StartsWith("P#DB", StringComparison.OrdinalIgnoreCase)) query = query[2..];
         var matcher = new TextPattern(query, PatternUse.Preview);
         db.CreateFunction<string?, bool>("review_match", value => !string.IsNullOrEmpty(value) && matcher.Matches(value),
@@ -50,16 +65,12 @@ internal static partial class Snapshot
             + " OR review_symbol(l.symbol)";
         bool wildcard = query.Contains('%');
         bool numeric = query.All(c => char.IsAsciiDigit(c) || c is '.' or '-');
-        // A plain substring without '%' also matches the original form of a stored %DB address.
-        bool canMatchRecovered = wildcard || query.All(c => char.IsAsciiDigit(c) || c is '.' or 'D' or 'd' or 'B' or 'b' or 'X' or 'x' or 'W' or 'w');
-        matches += canMatchRecovered ? $" OR review_match({Address})"
-            : " OR (l.absolute_address IS NOT NULL AND review_match(l.absolute_address))";
+        matches += " OR (l.absolute_address IS NOT NULL AND review_match(l.absolute_address))";
         if (wildcard || numeric)
-            matches += """
-                 OR (l.layout_bit IS NOT NULL AND review_match(CAST(l.layout_bit/8 AS TEXT)||
-                     CASE WHEN upper(l.data_type)='BOOL' THEN '.'||(l.layout_bit%8) ELSE '' END))
-                 OR (l.address_status='layout-only' AND review_match((l.layout_bit/8)||'.'||(l.layout_bit%8)))
-                """;
+            matches += " OR (l.layout_bit IS NOT NULL AND review_match((l.layout_bit/8)||'.'||(l.layout_bit%8)))";
+        // Wildcards match the whole field. Keep byte-only patterns working for non-Boolean values.
+        if (wildcard)
+            matches += " OR (l.layout_bit IS NOT NULL AND upper(l.data_type)!='BOOL' AND review_match(CAST(l.layout_bit/8 AS TEXT)))";
         return where + " AND (" + matches + ")";
     }
 

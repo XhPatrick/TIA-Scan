@@ -18,7 +18,12 @@ internal static partial class NativeProject
                 && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221003)
                 && root.Elements("Member").Any(m => m.Attribute("SubPartIndex") != null))
                 slots = ReadV14UdtPartSlots(key, bytes, owners, root);
-            if (slots.Length == 0 && (projectVersion == V19.Version || HasV16ReverseDeclaration(bytes))
+            // A V21 optimized user UDT can keep its STRUCT slot in the part's
+            // reverse reference, just like the standard declaration of that UDT.
+            bool optimizedUdtParts = optimizedV21 && (bytes[26], bytes[27]) == (0x21, 0x12)
+                && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221003)
+                && Text(index.Read(cpu), 64, 38) == "S71500.CPU" && !root.Elements("Externals").Elements("ExternalType").Any();
+            if (slots.Length == 0 && (projectVersion == V19.Version || standardV21S71500 || optimizedUdtParts || HasV16ReverseDeclaration(bytes))
                 && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type is (0x221001 or 0x221003))
                 && root.Elements("Member").Any(m => m.Attribute("SubPartIndex") != null))
                 slots = ReadDeclarationSlots(key, bytes, owners, root);
@@ -39,7 +44,8 @@ internal static partial class NativeProject
             if (serialModbus && root.Elements("Member").Elements("Member").Any(m =>
                     m.Attribute("AtMemberID") != null || (((int?)m.Attribute("MFlags") ?? 0) & 4) == 0))
                 throw new NotSupportedException("串行 Modbus 声明含未核验的覆盖或不可见成员。");
-            bool getImData = currentSystem == "GET_IM_DATA" || V19S71500 && currentSystem == "Get_IM_Data";
+            bool v21Diagnostic = optimizedV21S71500 && currentSystem != null && V21Diagnostics.ContainsKey(Text(bytes, 44, 6));
+            bool getImData = currentSystem == "GET_IM_DATA" || (V19S71500 || standardV21S71500 || v21Diagnostic) && currentSystem == "Get_IM_Data";
             bool setTimeZone = currentSystem == "SET_TIMEZONE";
             bool getPut = currentSystem is "GET_SFB" or "PUT_SFB";
             bool hscExtended = currentSystem == "HSC_SFB_124_S71200";
@@ -52,12 +58,13 @@ internal static partial class NativeProject
             {
                 ("RDREC", V19ReadRecord) => StandardS71500V16 || V19S71500,
                 ("WRREC", V19WriteRecord) => V19S71500,
+                ("RDREC" or "WRREC", var label) when standardV21S71500 || v21Diagnostic => V21StandardLibraries.ContainsKey(label),
                 _ => false
             };
             bool classicSocket = projectVersion is (V14.Version or V16.Version) && !optimized
                 && currentSystem is ("TCON" or "TSEND" or "TRCV");
             bool classicSerial = classicS7300V15 && currentSystem is "P_PRINT" or "P_RCV";
-            bool classicInline = classicSerial || currentSystem is "CNT2_CHANTYPE" or "RDREC_CLASSIC" or "WRREC_CLASSIC"
+            bool classicInline = classicSerial || currentSystem is "CNT2_CHANTYPE" or "RDREC_CLASSIC" or "WRREC_CLASSIC" or "USEND_CLASSIC"
                 || compactSystemFb && (projectVersion == V15_1.Version || classicSocket
                     || projectVersion is (V14.Version or V15.Version) && !optimized && currentSystem == "CTU");
             if (classicInline)
@@ -71,7 +78,7 @@ internal static partial class NativeProject
                 };
                 if (!inlineSlots || (TypeName(Text(bytes, 44, 6)),
                     (string?)offsets?.Attribute("Flags"), (int?)offsets?.Attribute("stdSize")) is not
-                    (("TON", "0x417", 176) or ("CTU" or "CTD", "0x13", 80)
+                    (("TON", "0x417", 176) or ("CTU" or "CTD", "0x13", 80) or ("USEND_CLASSIC", "0x457", 432)
                      or ("TCON", "0x453", 160) or ("TSEND", "0x453", 176) or ("TRCV", "0x453", 192)
                      or ("CNT2_CHANTYPE", "0x17", 1824) or ("CNT2RDPN", "0x457", 256) or ("RDREC_CLASSIC", "0x457", 224)
                      or ("WRREC_CLASSIC", "0x457", 208) or ("P_PRINT", "0x457", 544) or ("P_RCV", "0x457", 576)))
@@ -106,13 +113,19 @@ internal static partial class NativeProject
             string? rootFlags = (string?)rootOffsets?.Attribute("Flags");
             int? standardFbEnd = null;
             bool fiveSectionFb = IsV16FiveSectionFb(slots, rootFlags);
-            if ((projectVersion is V14.Version or V15_1.Version && !optimized && slots.Length is 2 or 4 || fiveSectionFb)
+            bool winLcAlarmFb = projectVersion == V17.Version && !optimized && rootFlags == "0x417"
+                && Text(index.Read(cpu), 64, 38) == "PC.CPU.WinLC"
+                && slots is [var inputSlot, var outputSlot, { Type: Part }, { Type: Part }]
+                && inputSlot == default && outputSlot == default;
+            if ((projectVersion is V14.Version or V15_1.Version && !optimized && slots.Length is 2 or 4 || fiveSectionFb || winLcAlarmFb)
                 && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221001)
                 && root.Elements("Member").Select(m => (string?)m.Attribute("Name"))
                     .SequenceEqual(["Input", "Output", "InOut", "Static", "Temp", "Constant"]))
             {
                 var family = Text(index.Read(cpu), 64, 38);
-                bool compactStandard = fiveSectionFb || (projectVersion, family, rootFlags) is (V15_1.Version, "S7300.CPU", "0x11" or "0x17")
+                bool compactStandard = fiveSectionFb || winLcAlarmFb || (projectVersion, family, rootFlags) is (V15_1.Version, "S7300.CPU", "0x11" or "0x17")
+                    || (projectVersion, family, rootFlags) is (V15_1.Version, "S7300.CPU", "0x13")
+                        && slots is [{ Type: Part }, { Type: Part }, var inOutSlot, { Type: Part }] && inOutSlot == default
                     || projectVersion == V14.Version && ((family, rootFlags) switch
                     {
                         ("S7300.CPU", "0x13") or ("S71500.CPU", "0x93") =>
@@ -145,7 +158,8 @@ internal static partial class NativeProject
                 && slots.Length is > 0 and < 6 && (slots[0].Type == Part || optimizedS71500V151
                     || optimizedS71200V17 && rootFlags == "0x13")
                 && slots.All(s => s == default || s.Type == Part);
-            bool shortUserFb = (shortUserFbWithParts || IsV14EmptyOptimizedFb(root, slots))
+            bool shortUserFb = (shortUserFbWithParts || IsV14EmptyOptimizedFb(root, slots)
+                    || IsV20OptimizedIoFb(key, owners, root, slots))
                 && externals.Count == 0
                 && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221001);
             if (shortUserFb)
@@ -157,8 +171,48 @@ internal static partial class NativeProject
             MergeMembers(root, "", slots, used, externals, compactSystemFb,
                 communication || getImData || setTimeZone || edgeInterface || getPut || classicInline
                     || classicGetPut || classicIo || serialModbus || hscExtended
-                    || recordTransfer || (V19S71500 || StandardS71500V16) && compactSystemFb,
+                    || recordTransfer || (V19S71500 || StandardS71500V16 || standardV21S71500 || v21Diagnostic) && compactSystemFb,
                 graphStatics, standardFbEnd, shortUserFb);
+            if (externals.Values.Any(e => (bool?)e.Attribute("V20VolatileInstances") == true))
+                VerifyV20VolatileParent(root, externals);
+            if (externals.Values.Any(v20StandardFbBindings.Contains))
+                VerifyV20StandardFb(key, One(owners, UsedByBlock), root, externals);
+            if (currentSystem is "GetChecksum" or "GetSMCinfo" or "Get_Name"
+                && (v21Diagnostic || optimized && V19S71500 && V19LibraryAlias(currentSystem, "FB", Text(bytes, 44, 6)) != null))
+                SelectVisibleDiagnosticMembers(root, currentSystem);
+            if (v21Diagnostic)
+            {
+                foreach (var section in root.Elements("Member").Where(s => (string?)s.Attribute("Name") is "Input" or "InOut"))
+                foreach (var field in section.Elements("Member"))
+                {
+                    if (((string?)field.Attribute("Type"), (string?)field.Attribute("RID")) == ("Variant", "0x0200003F")
+                        && (uint?)field.Attribute("SlotNo") < (uint?)root.Element("Offsets")?.Attribute("SlotPointerCount"))
+                        field.SetAttributeValue("SymbolicVariant", true);
+                    if (currentSystem == "GETATTR" && (Required(field, "Name"), (string?)field.Attribute("Type"), (string?)field.Attribute("RID")) is
+                        (("ID", "AOM_IDENT", "0x02000080") or ("AID", "AOM_AID", "0x02000084")))
+                        field.SetAttributeValue("DiagnosticIdentifier", true);
+                }
+            }
+            if ((optimizedV21S71500 || optimized && V19S71500) && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221001))
+                BindOptimizedInOutUdtSlots(root, externals);
+            if (winLcAlarmFb && standardFbEnd > 0)
+            {
+                // The standard WinLC MC7 interface stores C_Alarm_s event identifiers as DWORDs.
+                foreach (var member in root.Elements("Member").Where(s => (string?)s.Attribute("Name") == "Static")
+                             .Elements("Member").Where(m => (string?)m.Attribute("RID") == "0x020000B1"
+                                 && (string?)m.Attribute("Type") == "C_Alarm_s" && m.Attribute("SubPartIndex") == null))
+                    member.SetAttributeValue("ClassicAlarmId", true);
+            }
+            if (!optimized && (V19S71500 || standardV21S71500) && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221001))
+            {
+                BindCompiledStaticInstances(key, One(owners, UsedByBlock), root, slots, externals);
+                if (standardV21S71500)
+                {
+                    var fb = One(owners, UsedByBlock);
+                    BindCompiledHardwareInputs(key, fb, root);
+                    BindV21InlineHardwareInputs(key, fb, root);
+                }
+            }
             if (standardV14Family == "S7300.CPU" && (classicGetPut || classicSocket))
             {
                 foreach (var descriptor in root.Elements("Member").Where(s => (string?)s.Attribute("Name") == "InOut")
@@ -201,12 +255,12 @@ internal static partial class NativeProject
                 hiddenLength.Remove();
                 input.SetAttributeValue("n", input.Elements("Member").Count());
             }
-            if ((projectVersion is V15.Version or V19.Version || s71500V16) && !optimized
+            if ((projectVersion is V15.Version or V19.Version || standardV21S71500 || s71500V16) && !optimized
                 && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221001)
                 && root.Elements("Member").SingleOrDefault(m => (string?)m.Attribute("Name") == "InOut") is { } inOut
                 && inOut.Element("Offsets")?.Attribute("SlotPointerCount") != null)
             {
-                if (projectVersion == V19.Version || s71500V16)
+                if (projectVersion == V19.Version || standardV21S71500 || s71500V16)
                     BindCompiledInOutSlots(inOut, externals);
                 else if (Text(index.Read(cpu), 64, 38) == "S71200.CPU")
                     BindStandardInOutSlots(inOut, member => Required(member, "Type").StartsWith("Array[", StringComparison.Ordinal));

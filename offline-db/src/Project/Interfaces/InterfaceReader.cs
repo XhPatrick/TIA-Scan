@@ -12,6 +12,10 @@ internal static partial class NativeProject
         Dictionary<uint, string> operandTypes, Dictionary<string, XElement> parts, string projectVersion, bool optimized)
     {
         private readonly bool extendedInterface = projectVersion is V20.Version or V21.Version;
+        private readonly bool standardV21S71500 = projectVersion == V21.Version && !optimized
+            && Text(index.Read(cpu), 64, 38) == "S71500.CPU";
+        private readonly bool optimizedV21S71500 = projectVersion == V21.Version && optimized
+            && Text(index.Read(cpu), 64, 38) == "S71500.CPU";
         private readonly HashSet<ObjectId> visiting = [];
         private readonly Dictionary<ObjectId, XElement> complete = [];
         private readonly Dictionary<ObjectId, string> systemTypes = [];
@@ -72,6 +76,9 @@ internal static partial class NativeProject
                     throw new NotSupportedException($"实例 DB 接口 {key} 含尚未核验的自有声明。");
                 ReadDeclaration(key, bytes, owners, slots, root!, compactSystemFb);
             }
+            if (optimized && block is { Type: Db } dataBlock && projectVersion is (V18.Version or V19.Version or V20.Version or V21.Version)
+                && Text(index.Read(cpu), 64, 38) is ("S71200.CPU" or "S71500.CPU"))
+                root = CompilerDbInterface(dataBlock, key, bytes, slots, template, root!);
             visiting.Remove(key);
             complete.Add(key, root!);
             return root!;

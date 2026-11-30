@@ -60,7 +60,7 @@ internal sealed record ProjectScope(Dictionary<(string Plc, int Number), string?
             return flag.GetBoolean();
         }
         string? selectedPlc = null;
-        if ((applyToReview || allowSymbolTable) && root.TryGetProperty("plc", out var controller) && controller.ValueKind != JsonValueKind.Null)
+        if (root.TryGetProperty("plc", out var controller) && controller.ValueKind != JsonValueKind.Null)
         {
             if (controller.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(controller.GetString()))
                 throw new InvalidDataException("所选 PLC 缺少有效名称。");

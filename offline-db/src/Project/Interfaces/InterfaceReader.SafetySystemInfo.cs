@@ -25,8 +25,9 @@ internal static partial class NativeProject
             int slot = Slot(field, slots);
             var bindings = declaration.Elements("Externals").Elements("ExternalType")
                 .Where(e => (int?)e.Attribute("SubPartIndex") == slot).ToArray();
-            if (!(optimizedS71500V18 || optimized && V19S71500) || library.Type != 0x221608
-                || !IsSafetySystemInfoRegistration(Text(ownerRecord, 44, 6))
+            string label = Text(ownerRecord, 44, 6);
+            if (!(optimizedS71500V18 || optimized && V19S71500 || optimizedV20SafetyCpu || optimizedV21S71500) || library.Type != 0x221608
+                || !(IsSafetySystemInfoRegistration(label) || optimizedV20SafetyCpu && label == V20RuntimeInfo)
                 || Required(field, "RID") != "0x02080022"
                 || Required(field, "Type") != "F_SYSINFO" || Required(field, "Name") != "F_SYSINFO"
                 || bindings is not [var binding] || Required(binding, "Name") != "F_SYSINFO" || Required(binding, "BlockClass") != "UDT"
@@ -39,7 +40,8 @@ internal static partial class NativeProject
             var infoSlots = Relations(record, 76).Where(r => r.Kind == UsedParts).Select(r => r.Id).ToArray();
             if (infoSlots is not [var dtl])
                 throw new InvalidDataException($"F_SYSINFO 接口 {info} 的 DTL 类型引用不唯一。");
-            ReadRegistration(dtl, "_BIVE:DTL/1.0.2/e1abdd20-c0b2-41a8-b93b-3eb5dce20d6b", info);
+            ReadRegistration(dtl, optimizedV21S71500 || optimizedV20SafetyCpu ? "_BIVE:DTL/1.0.3/e1abdd20-c0b2-41a8-b93b-3eb5dce20d6b"
+                : "_BIVE:DTL/1.0.2/e1abdd20-c0b2-41a8-b93b-3eb5dce20d6b", info);
 
             // Load decodes the original member records and registers the DTL definition.
             var definition = Load(info);

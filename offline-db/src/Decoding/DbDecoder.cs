@@ -97,8 +97,8 @@ public static partial class DbDecoder
                 }
                 if (!block.Optimized && !symbolicChild && member == "InOut" && section &&
                     value.Fields!.Any(f => f.Array != null || f.Value.Fields != null ||
-                        f.Value.Name.StartsWith("String", StringComparison.Ordinal) ||
-                        f.Value.Name.StartsWith("WString", StringComparison.Ordinal) || f.Value.Name == "DTL"))
+                        f.Value.Name.StartsWith("String", StringComparison.OrdinalIgnoreCase) ||
+                        f.Value.Name.StartsWith("WString", StringComparison.OrdinalIgnoreCase) || f.Value.Name == "DTL"))
                     throw new InvalidDataException($"Indirect InOut parameters in {name} have no verified stored value layout.");
                 long span = array?.Bits ?? value.Bits ?? value.MinimumBits;
                 if (offset is long start) end = Math.Max(end, checked(start + span));
@@ -122,7 +122,7 @@ public static partial class DbDecoder
                 : text.Length >= 2 && text[0] == '"' && text[^1] == '"' ? "GlobalConstant" : null;
             bool withoutKind = block.ProjectVersion == V14.Version
                 || block.ProjectVersion == V18.Version && (kind == "GlobalConstant" || block.Optimized && kind == "LocalConstant");
-            if ((block.ProjectVersion is not (V19.Version or V21.Version) && !withoutKind) || kind == null)
+            if ((block.ProjectVersion is not (V19.Version or V20.Version or V21.Version) && !withoutKind) || kind == null)
                 throw new InvalidDataException($"Unsupported array bound {text} on {Required(member, "Name")}.");
             // A usage identifies the member ID path (section IDs are excluded) and the bound position.
             var ids = member.AncestorsAndSelf("Member").Where(e => e.Attribute("RID") != null)
@@ -150,8 +150,40 @@ public static partial class DbDecoder
                 return Aggregate(name, member, context, symbolicStorage: symbolicStorage);
             }
             var scalar = quoted ? null : DbTypes.Scalar(name);
+            if (!quoted && block.Optimized && block.ProjectVersion is V19.Version or V21.Version
+                && (bool?)member.Attribute("SystemAlarmInstance") == true)
+                scalar = new("Program_Alarm", null, null, false);
+            if (!quoted && block.ProjectVersion == V21.Version && block.Optimized)
+            {
+                if ((bool?)member.Attribute("OptimizedHardwareId") == true)
+                    scalar = new(name, 16, null, false);
+                else if ((bool?)member.Attribute("DiagnosticIdentifier") == true)
+                    scalar = new(name, null, null, false);
+            }
+            if (!quoted && block.ProjectVersion == V21.Version && !block.Optimized
+                && DbTypes.IsV21HardwareWord(name, (string?)member.Attribute("RID"))
+                && (symbolicStorage || (bool?)member.Attribute("StoredHardwareWord") == true))
+                scalar = new(name, 16, symbolicStorage ? null : "W", false);
+            if (!quoted && !symbolicStorage && name == "C_Alarm_s" && (bool?)member.Attribute("ClassicAlarmId") == true)
+                scalar = new(name, 32, "D", false);
             if (!quoted && block.ProjectVersion == V19.Version)
                 scalar = ResolveV19Scalar(name, (string?)member.Attribute("RID"), symbolicStorage, block.Optimized) ?? scalar;
+            if (!quoted && block.ProjectVersion == V21.Version && !block.Optimized && symbolicStorage)
+                scalar = (name, (string?)member.Attribute("RID")) switch
+                {
+                    ("Variant", "0x0200003F") or ("AOM_IDENT", "0x02000080") or ("AOM_AID", "0x02000084")
+                        => new(name, null, null, false),
+                    ("HW_IO", "0x02000095") or ("HW_ANY", "0x02000090") or ("CONN_OUC", "0x020000AA")
+                        => new(name, 16, null, false),
+                    _ => scalar
+                };
+            if (!quoted && block.ProjectVersion == V21.Version && (bool?)member.Attribute("StandardV21Operand") == true)
+                scalar = (name, (string?)member.Attribute("RID")) switch
+                {
+                    ("Any", "0x02000016") => new(name, 80, null, false),
+                    ("HW_SUBMODULE", "0x02000097") => new(name, 16, "W", false),
+                    _ => scalar
+                };
             if (!quoted && block.ProjectVersion == V16.Version && symbolicStorage)
                 scalar = (name, (string?)member.Attribute("RID")) switch
                 {
@@ -163,7 +195,7 @@ public static partial class DbDecoder
             if (block.Optimized && block.ProjectVersion is V14.Version or V15.Version or V18.Version
                 && (bool?)member.Attribute("MotionObjectReference") == true)
                 return new(name, null, null, false);
-            if (!quoted && !block.Optimized && block.ProjectVersion is (V14.Version or V15.Version or V15_1.Version or V18.Version)
+            if (!quoted && !block.Optimized && block.ProjectVersion is (V14.Version or V15.Version or V15_1.Version or V17.Version or V18.Version)
                 && (bool?)member.Attribute("ClassicFormal") == true)
                 scalar = (name, (string?)member.Attribute("RID")) switch
                 {
@@ -174,16 +206,18 @@ public static partial class DbDecoder
             // V21 standard DTL arrays and scalars share the same compiled system interface.
             // Optimized DTL references cover scalar members only.
             bool expandValue = !quoted && name == "DTL" && (!block.Optimized || (string?)member.Attribute("Type") == "DTL")
-                && (block.ProjectVersion != V19.Version || block.Optimized || !symbolicStorage)
+                && (block.ProjectVersion is not (V19.Version or V21.Version) || block.Optimized || !symbolicStorage)
                 && member.Attribute("SubPartIndex") is { } slot
-                && context.Elements("External").Any(e => (string?)e.Attribute("ExpandValueAtSlot") == slot.Value);
+                && (context.Elements("External").Any(e => (string?)e.Attribute("ExpandValueAtSlot") == slot.Value)
+                    || block.ProjectVersion == V21.Version && block.Optimized && (bool?)member.Attribute("OptimizedDtlFields") == true);
             bool connectionIdentifier = (name, (string?)member.Attribute("RID")) is
                 (("HW_ANY", "0x02000090") or ("CONN_OUC", "0x020000AA"));
-            if (!quoted && (block.Optimized && (block.ProjectVersion == V21.Version && name is ("HW_ANY" or "HW_IO" or "CONN_OUC")
-                || block.ProjectVersion is (V14.Version or V15.Version or V15_1.Version or V16.Version or V17.Version or V18.Version) && connectionIdentifier)
-                || (bool?)context.Attribute("StandardConnectionParameters") == true && connectionIdentifier))
+            if (!quoted && connectionIdentifier && (bool?)context.Attribute("StandardConnectionParameters") == true)
+                scalar ??= new(name, 16, symbolicStorage ? null : "W", false);
+            else if (!quoted && block.Optimized && (block.ProjectVersion == V21.Version && name is ("HW_ANY" or "HW_IO" or "CONN_OUC")
+                || block.ProjectVersion is (V14.Version or V15.Version or V15_1.Version or V16.Version or V17.Version or V18.Version) && connectionIdentifier))
                 scalar ??= new(name, 16, null, false);
-            if (!quoted && block.Optimized && block.ProjectVersion == V18.Version && name == "HW_SUBMODULE"
+            if (!quoted && block.Optimized && block.ProjectVersion is (V18.Version or V21.Version) && name == "HW_SUBMODULE"
                 && (string?)member.Attribute("RID") == "0x02000097" && (bool?)member.Attribute("TechnologyHardwareId") == true)
                 scalar = new(name, 16, null, false);
             if (!quoted && block.Optimized && block.ProjectVersion is (V14.Version or V15.Version or V18.Version)
@@ -220,8 +254,12 @@ public static partial class DbDecoder
             if (!resolving.Add(key))
                 throw new InvalidDataException($"Recursive value declaration for {name}.");
             var result = Aggregate(name, definition, definition, expandValue, symbolicStorage);
-            if (expandValue && !block.Optimized && !symbolicStorage && result.Bits != scalar!.Bits)
-                throw new InvalidDataException($"Standard {name} interface size disagrees with its operand type.");
+            if (expandValue)
+            {
+                if (!block.Optimized && !symbolicStorage && result.Bits != scalar!.Bits)
+                    throw new InvalidDataException($"Standard {name} interface size disagrees with its operand type.");
+                result = result with { Unit = scalar!.Unit };
+            }
             resolved.Add((key, symbolicStorage), result);
             resolving.Remove(key);
             return result;

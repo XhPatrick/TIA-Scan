@@ -1,0 +1,26 @@
+{
+  "plc": "PLC_1",
+  "db_number": 1,
+  "pedata_plf_sha256": "8ae14ebc1ea63e0ebffbb6d38ef223b5160defcc00fb5c1867983ef42a62af6d",
+  "offsets": {
+    "BeforeInstances": "0.0",
+    "SharedValue.Token": "4.0",
+    "FirstChild": "6.0",
+    "FirstChild.InputWord": "6.0",
+    "FirstChild.OutputWord": "8.0",
+    "FirstChild.FirstBit": "16.0",
+    "FirstChild.NextBit": "16.1",
+    "FirstChild.CycleCount": "18.0",
+    "SecondChild": "22.0",
+    "SecondChild.InputWord": "22.0",
+    "SecondChild.OutputWord": "24.0",
+    "SecondChild.FirstBit": "32.0",
+    "SecondChild.NextBit": "32.1",
+    "SecondChild.CycleCount": "34.0",
+    "AfterInstances": "38.0"
+  },
+  "in_out_slots": {
+    "FirstChild.Shared": "10.0",
+    "SecondChild.Shared": "26.0"
+  }
+}

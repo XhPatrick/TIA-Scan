@@ -45,12 +45,17 @@ internal static class ReviewFiles
     {
         string type = row.GetString(6);
         long? bit = row.IsDBNull(7) ? null : row.GetInt64(7);
+        string address = row.IsDBNull(8) ? "" : row.GetString(8);
+        int db = row.GetInt32(1);
+        // A global symbol table has no block number. Its operand identifies the target DB.
+        string dbNo = db > 0 ? "DB" + db.ToString(CultureInfo.InvariantCulture) : "";
+        if (db == 0 && address.Length > 0) dbNo = address[..address.IndexOf('.')];
+        long? bitOffset = type.Equals("Bool", StringComparison.OrdinalIgnoreCase) || bit % 8 > 0 ? bit % 8 : null;
         return
         [
-            row.GetString(0), row.GetString(5), row.IsDBNull(8) ? "" : row.GetString(8),
-            row.GetInt32(1) == 0 ? "" : "DB" + row.GetInt32(1).ToString(CultureInfo.InvariantCulture),
+            row.GetString(0), row.GetString(5), address, dbNo,
             (bit / 8)?.ToString(CultureInfo.InvariantCulture) ?? "",
-            type.Equals("Bool", StringComparison.OrdinalIgnoreCase) ? (bit % 8)?.ToString(CultureInfo.InvariantCulture) ?? "" : "",
+            bitOffset?.ToString(CultureInfo.InvariantCulture) ?? "",
             type, row.GetBoolean(12) ? "T" : "F", row.GetBoolean(13) ? "T" : "F",
             row.GetString(9), "", "", row.GetDouble(14).ToString("R", CultureInfo.InvariantCulture)
         ];

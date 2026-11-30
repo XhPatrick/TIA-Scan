@@ -92,7 +92,6 @@ internal static partial class Snapshot
         if ((long)inspect.ExecuteScalar()! == 0 && OperandLeaves(source, "main") == "main.leaves")
         {
             source.BackupDatabase(destination);
-            RestoreAddresses(destination);
             return;
         }
 
@@ -123,6 +122,15 @@ internal static partial class Snapshot
                     SELECT r.id,active,picked,alarm,trend,original_alarm,original_trend,{bands} FROM src.review_rows r
                     JOIN main.leaves l ON l.rowid=r.id;
                 INSERT INTO main.review_profile(id,settings) SELECT id,settings FROM src.review_profile;
+                """);
+        }
+        using var view = Prepare(destination, tx,
+            "SELECT EXISTS(SELECT 1 FROM src.sqlite_master WHERE type='table' AND name='review_view')");
+        if ((long)view.ExecuteScalar()! != 0)
+        {
+            Execute(destination, tx, """
+                CREATE TABLE main.review_view(id INTEGER PRIMARY KEY CHECK(id=1), settings TEXT NOT NULL);
+                INSERT INTO main.review_view SELECT id,settings FROM src.review_view WHERE id=1;
                 """);
         }
         CopyMetadata(destination, tx);

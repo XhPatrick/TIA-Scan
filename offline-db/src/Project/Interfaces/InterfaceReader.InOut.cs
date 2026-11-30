@@ -6,6 +6,27 @@ internal static partial class NativeProject
 {
     private sealed partial class InterfaceReader
     {
+        // An optimized FB can keep a communication-area StdO on the member
+        // while its actual storage table identifies only a pointer slot.
+        private static void BindOptimizedInOutUdtSlots(XElement root, IReadOnlyDictionary<int, XElement> externals)
+        {
+            if ((int?)root.Element("Offsets")?.Attribute("SlotPointerCount") is not int count || count <= 0) return;
+            var section = root.Elements("Member").SingleOrDefault(s => (string?)s.Attribute("Name") == "InOut");
+            if (section?.Element("Offsets") is not { } offsets || offsets.Attribute("stdSize") != null
+                || (string?)offsets.Attribute("Flags") != "0x10") return;
+            var fields = section.Elements("Member").ToArray();
+            var slots = offsets.Elements("o").ToArray();
+            if (fields.Length != slots.Length) return;
+            for (int i = 0; i < fields.Length; i++)
+            {
+                if ((int?)slots[i].Attribute("SlotNo") is int slot && slot >= 0 && slot < count
+                    && slots[i].Attributes().Count() == 1 && slots.Count(o => (int?)o.Attribute("SlotNo") == slot) == 1
+                    && (string?)fields[i].Attribute("RID") is { } rid && rid.StartsWith("0x9100", StringComparison.Ordinal)
+                    && IsCompiledInOutReference(fields[i], externals))
+                    fields[i].SetAttributeValue("ReferenceParameter", true);
+            }
+        }
+
         private static void BindCompiledInOutSlots(XElement section, IReadOnlyDictionary<int, XElement> externals)
         {
             var table = section.Element("Offsets")!;
