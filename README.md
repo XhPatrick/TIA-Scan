@@ -1,10 +1,14 @@
+**简体中文**　|　[**English**](README.en.md)
+
 # Mingcedar Scan · 西门子 PLC 点位提取与在线测试
 
-[**下载 Windows x64 便携版 · v1.0.0**](https://github.com/XhPatrick/TIA-Scan/releases/download/v1.0.0/Mingcedar-Scan-1.0.0-Windows-x64.zip) · [所有版本](https://github.com/XhPatrick/TIA-Scan/releases) · [English](README.en.md) · [使用说明](offline-desktop/使用说明.txt) · [Mingcedar SCADA](https://hqxsys.com/)
+[**下载 Windows x64 便携版 · v1.0.0**](https://github.com/XhPatrick/TIA-Scan/releases/download/v1.0.0/Mingcedar-Scan-1.0.0-Windows-x64.zip) · [所有版本](https://github.com/XhPatrick/TIA-Scan/releases) · [使用说明](offline-desktop/使用说明.txt) · [Mingcedar SCADA][scada]
 
 **Mingcedar Scan** 是一款开源 Windows 桌面工具，可以从西门子博图（TIA Portal V14–V21，含 V15.1）和 STEP 7 Classic 工程中批量提取 DB 数据块变量，查看符号地址、数据类型、字节与位偏移、可核验的绝对地址，并导出 **Excel、CSV、JSON 或 SQLite**。离线扫描和导出无需安装博图、调用 TIA Portal Openness 或连接 PLC。
 
-Extract Siemens PLC tags from TIA Portal and STEP 7 Classic projects offline. Export DB addresses to Excel or CSV, then check live values over S7 or OPC UA. [English quick start](README.en.md)
+Extract Siemens PLC tags from TIA Portal and STEP 7 Classic projects offline. Export DB addresses to Excel or CSV, then check live values over S7 or OPC UA. [Read the English guide](README.en.md)
+
+**界面语言**　点击右上角的语言菜单或按 `Alt+L`，选择「简体中文」或「English」。
 
 ![博图 V21 工程扫描结果，包含 3 个 DB、43 个点位和报警与趋势关键词规则](docs/images/scan-rules.png)
 
@@ -55,7 +59,9 @@ Extract Siemens PLC tags from TIA Portal and STEP 7 Classic projects offline. Ex
 
 调试一台泵时，可以先在 Scan 中核对运行反馈、故障位和出口压力，把故障位标记为报警候选，把出口压力标记为趋势候选。导出后按目标系统的字段要求配置采集、画面绑定、报警和历史趋势。
 
-在 [Mingcedar HMI / SCADA](https://hqxsys.com/) 中，你可以把运行反馈绑定到泵的状态指示灯，在同一张画面上查看出口压力曲线和故障记录。
+在 [Mingcedar HMI / SCADA][scada] 中，你可以把运行反馈绑定到泵的状态指示灯，在同一张画面上查看出口压力曲线和故障记录。
+
+[scada]: https://hqxsys.com/hqserver?utm_source=github&utm_medium=referral&utm_campaign=tia_scan&utm_content=readme_zh
 
 ## 开源许可
 
