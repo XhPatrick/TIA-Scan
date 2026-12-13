@@ -16,7 +16,13 @@ public sealed record BlockInput(string Plc, string Name, int Number, bool Optimi
     internal bool ReadHmiAccess { get; init; }
 }
 
-internal sealed record ProjectEntry(string Path, string Name, string Version);
+internal sealed record ProjectSourceDifference(string Path, string EntryName, string DatabaseName);
+
+internal sealed record ProjectEntry(string Path, string Name, string Version,
+    ProjectSourceDifference? ConfirmedSource = null)
+{
+    internal string DisplayName => ConfirmedSource?.DatabaseName ?? Name;
+}
 
 internal static partial class NativeProject
 {
@@ -51,7 +57,12 @@ internal static partial class NativeProject
 
     private static ProjectEntry ReadEntry(string path, string version)
     {
-        var entry = XElement.Load(path);
+        XElement entry;
+        try { entry = XElement.Load(path); }
+        catch (XmlException ex)
+        {
+            throw new InvalidDataException($"工程入口 {Path.GetFileName(path)} 的 XML 无效（第 {ex.LineNumber} 行，第 {ex.LinePosition} 列）。请核对未修改的工程入口。", ex);
+        }
         var versionElements = entry.Elements().Where(x => x.Name.LocalName == "ProjectVersion");
         // The original V14 entry records its version only in the compatibility attribute.
         bool validVersionElement = version == V14.Version ? !versionElements.Any()
@@ -70,12 +81,32 @@ internal static partial class NativeProject
     private static NativeIndex OpenIndex(ProjectEntry entry) =>
         new(Path.Combine(Path.GetDirectoryName(entry.Path)!, "System"));
 
-    private static ObjectId FindProject(NativeIndex index, ProjectEntry identity)
+    private static (ObjectId Id, string Name) CurrentProject(NativeIndex index)
     {
         var projects = index.Objects(0x21028).ToArray();
-        if (projects.Length != 1 || Text(index.Read(projects[0]), 56, 33) != identity.Name)
-            throw new InvalidDataException("入口工程名与数据库中的当前工程对象不一致。");
-        return projects[0];
+        if (projects.Length != 1)
+            throw new InvalidDataException($"工程数据库中找到 {projects.Length} 个当前工程对象，无法确定唯一工程。");
+        return (projects[0], Text(index.Read(projects[0]), 56, 33));
+    }
+
+    internal static ProjectSourceDifference? InspectSource(ProjectEntry entry)
+    {
+        using var index = OpenIndex(entry);
+        var (_, name) = CurrentProject(index);
+        return name == entry.Name ? null : new(entry.Path, entry.Name, name);
+    }
+
+    private static ObjectId FindProject(NativeIndex index, ProjectEntry identity)
+    {
+        var (project, storedName) = CurrentProject(index);
+        if (identity.ConfirmedSource is { } confirmed)
+        {
+            if (storedName == identity.Name || confirmed != new ProjectSourceDifference(identity.Path, identity.Name, storedName))
+                throw new InvalidDataException("工程名或路径已变更，请重新选择并核对工程。");
+        }
+        else if (storedName != identity.Name)
+            throw new InvalidDataException($"入口工程名「{identity.Name}」与数据库工程名「{storedName}」不一致。请核对入口文件和 System 目录是否来自同一份工程。");
+        return project;
     }
 
     private static IEnumerable<string> ControllerNames(NativeIndex index, ObjectId project)
@@ -112,12 +143,8 @@ internal static partial class NativeProject
         var plcNames = new Dictionary<string, ObjectId>(StringComparer.Ordinal);
         var folderMembers = new Dictionary<(ObjectId Folder, ObjectId Cpu, uint BlockType), (HashSet<ObjectId> Members, string[] Path)>();
         var cpus = new Dictionary<ObjectId, (string Name, bool IsS7300)>();
-        var blocks = index.DataBlocks(project, identity.Version);
-        if (identity.Version == V18.Version)
-            blocks = blocks.Concat(index.Objects(TechnologyDb));
-        else if (identity.Version is V14.Version or V15.Version)
-            blocks = blocks.Concat(index.Objects(TechnologyDb)
-                .Where(key => IsMotionV6Technology(Text(index.Read(key), 84, 41), identity.Version)));
+        // The project tree includes technology DBs even when their library cannot be decoded.
+        var blocks = index.DataBlocks(project, identity.Version).Concat(index.Objects(TechnologyDb));
         foreach (var key in blocks)
         {
             byte[] data = index.Read(key);
@@ -126,7 +153,7 @@ internal static partial class NativeProject
             string name = Text(data, 84, 31);
             var relations = Relations(data, 132);
             var owner = One(relations, 0x1200c);
-            if (identity.Version is V19.Version or V21.Version && owner.Type == 0x21016
+            if (identity.Version is V16.Version or V19.Version or V21.Version && owner.Type == 0x21016
                 && index.IsLibraryMasterCopy(key, owner, relations)) continue;
             var cpu = One(relations, Owner);
             if (owner != project || cpu.Type != Cpu || cpu != One(relations, Target))
@@ -134,8 +161,7 @@ internal static partial class NativeProject
             if (!cpus.TryGetValue(cpu, out var device))
             {
                 var record = index.Read(cpu);
-                device = (Text(record, 64, 34), identity.Version is (V16.Version or V21.Version)
-                    && Text(record, 64, 38) == "S7300.CPU");
+                device = (Text(record, 64, 34), Text(record, 64, 38) == "S7300.CPU");
                 cpus.Add(cpu, device);
             }
             string plc = device.Name;
@@ -157,9 +183,6 @@ internal static partial class NativeProject
                 _ => throw new NotSupportedException($"DB{number} 的布局标志未知。")
             };
             if (scope?.StandardOnly == true && optimized) continue;
-            if (!inventory && relations.Any(r => r.Kind == 0x22065 && r.Id != default
-                || r.Kind == 0x2702c && r.Id != default && r.Id != cpu))
-                throw new NotSupportedException($"DB{number} {name} 使用尚未核验的命名空间或软件单元。");
             var folder = One(relations, 0x22010);
             var groupKey = (folder, cpu, key.Type);
             if (!folderMembers.TryGetValue(groupKey, out var group))
@@ -181,10 +204,14 @@ internal static partial class NativeProject
                 group = (members, path);
                 folderMembers.Add(groupKey, group);
             }
+            string? unsupportedReason = null;
             if (!group.Members.Contains(key))
-                throw new InvalidDataException($"{plc} DB{number} {name} 未在所属程序目录中找到。");
-            string? unsupportedReason = key.Type == TechnologyDb && !IsSupportedTechnology(data, identity.Version)
-                ? $"尚未支持工艺类型 {Text(data, 84, 41)}" : null;
+                unsupportedReason = "未在所属程序目录中找到";
+            else if (relations.Any(r => r.Kind == 0x22065 && r.Id != default
+                || r.Kind == 0x2702c && r.Id != default && r.Id != cpu))
+                unsupportedReason = "使用尚未核验的命名空间或软件单元";
+            else if (key.Type == TechnologyDb)
+                unsupportedReason = UnsupportedTechnology(Text(data, 84, 41), identity.Version);
             yield return new(plc, number, name, optimized, group.Path, key, cpu, device.IsS7300, relations, unsupportedReason);
         }
         if (scope?.Blocks != null && !seen.IsSupersetOf(scope.Blocks.Keys))
@@ -224,7 +251,7 @@ internal static partial class NativeProject
         return [];
     }
 
-    internal static IEnumerable<BlockInput> Open(ProjectEntry identity, int? dbNumber = null, string? plcName = null,
+    internal static IEnumerable<ProjectBlock> Open(ProjectEntry identity, int? dbNumber = null, string? plcName = null,
         ProjectScope? scope = null, bool readAccess = false)
     {
         bool extendedInterface = identity.Version is V20.Version or V21.Version;
@@ -233,30 +260,21 @@ internal static partial class NativeProject
         var access = readAccess && identity.Version == V21.Version ? new NativeMemberMetadata(index) : null;
         foreach (var header in Headers(index, identity, dbNumber, plcName, scope, inventory: false))
         {
+            // Inventory and operand metadata are shared by the project. A failure here invalidates the scan.
+            if (header.UnsupportedReason == null) operandTypes ??= ReadOperandTypes(index);
+            yield return new ProjectBlock(header.Plc, header.Number, header.Name, header.Optimized, ReadMembers(header));
+        }
+
+        // Keep interface loading and the lazy member walk inside the same block's savepoint.
+        IEnumerable<DbMember> ReadMembers(BlockHeader header)
+        {
             var (plc, number, name, optimized, _, key, cpu, _, relations, unsupportedReason) = header;
             if (unsupportedReason != null)
                 throw new NotSupportedException($"读取未完成。{plc} / {name} [DB{number}] {unsupportedReason}。可在项目树中单独选择已支持的 DB。");
-            operandTypes ??= ReadOperandTypes(index);
             var current = One(relations, CurrentInterface);
             var parts = new Dictionary<string, XElement>(StringComparer.Ordinal);
-            var reader = new InterfaceReader(index, cpu, operandTypes, parts, identity.Version, optimized);
-            ObjectId? template = relations.Any(r => r.Kind == InstanceOfFb) ? One(relations, InstanceOfFb) : null;
-            if (template is { Type: not 0x221001 })
-                throw new InvalidDataException($"{name} 的 FB 模板引用不符。");
-            if (relations.Any(r => r.Kind == InstanceOfUdt) && (identity.Version == V19.Version
-                || identity.Version == V21.Version && !optimized && Text(index.Read(cpu), 64, 38) == "S71500.CPU"
-                    && relations.Any(r => r.Kind == InstanceOfUdt && r.Id.Type == 0x221003)
-                || optimized && (identity.Version == V21.Version
-                    || identity.Version == V18.Version && Text(index.Read(cpu), 64, 38) == "ET200SP.CPU")))
-            {
-                if (template != null)
-                    throw new InvalidDataException($"{plc} / {name} [DB{number}] 同时引用 FB 与 UDT 模板。");
-                var udt = One(relations, InstanceOfUdt);
-                if (udt.Type == 0x221003 || udt.Type == 0x221004 && optimized && identity.Version == V21.Version)
-                    template = udt;
-                else if (!(identity.Version == V19.Version && udt.Type == 0x221004))
-                    throw new InvalidDataException($"{name} 的 UDT 模板引用不符。");
-            }
+            var reader = new InterfaceReader(index, cpu, operandTypes!, parts, identity.Version, optimized);
+            var template = reader.InstanceTemplate(relations, $"{plc} / {name} [DB{number}]");
             XElement root;
             try
             {
@@ -276,11 +294,12 @@ internal static partial class NativeProject
                     if ((bool?)declaration.Attribute("VerifiedVolatileFb") != true)
                         ValidateStandardInterface(declaration, name, allowStructArray);
                 if (!(identity.Version == V20.Version && template is { Type: 0x221001 } &&
-                      (parts.Count == 0 && IsEmptyFbDeclaration(root, optimized: false)
+                      (parts.Count == 0 && (IsEmptyFbDeclaration(root, optimized: false)
+                          || header.IsS7300 && reader.IsEmptyClassicInstance(key, template.Value, root))
                        || (bool?)root.Attribute("V20VolatileParent") == true)))
                     ValidateStandardInterface(root, name, allowStructArray);
             }
-            yield return new BlockInput(plc, name, number, optimized, root, parts)
+            var block = new BlockInput(plc, name, number, optimized, root, parts)
             {
                 ProjectVersion = identity.Version,
                 UsesS7300WatchSyntax = identity.Version == V21.Version && header.IsS7300 && !optimized,
@@ -289,6 +308,7 @@ internal static partial class NativeProject
                 ReadHmiAccess = access != null && !optimized,
                 BlockHmiAccess = !optimized ? access?.BlockAccess(key, cpu) : null
             };
+            foreach (var member in DbDecoder.Read(block)) yield return member;
         }
     }
 
@@ -357,7 +377,7 @@ internal static partial class NativeProject
         return ObjectVector(directory, 76);
     }
 
-    private static List<ObjectId> ObjectVector(byte[] record, int field)
+    internal static List<ObjectId> ObjectVector(byte[] record, int field)
     {
         var vector = Segment(record, field);
         if (vector.Length < 12 || (vector.Length - 12) % 12 != 0)

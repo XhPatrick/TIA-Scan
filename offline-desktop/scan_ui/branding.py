@@ -1,12 +1,12 @@
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QUrl, Slot
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QTabWidget, QVBoxLayout
 
 from .graphics import icon
 from .i18n import tr
-from .theme import button
+from .theme import TextButton, button
 
 
 PRODUCT = "Mingcedar Scan"
@@ -14,6 +14,67 @@ VERSION = Path(__file__).with_name("VERSION").read_text(encoding="utf-8").strip(
 COPYRIGHT_CREDIT = "2026 MingXu"
 COPYRIGHT = f"Copyright (c) {COPYRIGHT_CREDIT}. All rights reserved."
 WEBSITE = "https://hqxsys.com/"
+
+
+class LicenseDialog(QDialog):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setWindowTitle(tr("第三方许可"))
+        self.resize(640, 440)
+        layout = QVBoxLayout(self)
+        tabs = QTabWidget()
+        layout.addWidget(tabs)
+
+        # Both frozen and unpacked Cython modules live under runtime/scan_ui.
+        root = Path(__file__).resolve().parents[1]
+        if root.name == "runtime":
+            folder = root.parent / "licenses"
+            notices = folder / "THIRD_PARTY_NOTICES.txt"
+        else:
+            folder = root / "Packaging" / "licenses"
+            notices = root / "Packaging" / "THIRD_PARTY_NOTICES.txt"
+        for label, paths in (
+            (tr("声明与源码"), (folder / "Qt/NOTICE.txt", notices)),
+            ("LGPLv3", (folder / "Qt/LGPL-3.0.txt",)),
+            ("GPLv3", (folder / "Qt/GPL-3.0.txt",)),
+        ):
+            view = QPlainTextEdit()
+            view.setReadOnly(True)
+            view.setTabChangesFocus(True)
+            texts = []
+            for path in paths:
+                try:
+                    texts.append(path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeError):
+                    texts.append(tr("许可文件不可用，请核对安装目录。") + "\n" + str(path))
+            view.setPlainText("\n".join(texts))
+            tabs.addTab(view, label)
+
+        actions = QHBoxLayout()
+        directory = button("打开许可目录", graphic="folder")
+        directory.setToolTip(str(folder))
+        directory.clicked.connect(lambda checked=False: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder))))
+        actions.addWidget(directory)
+        actions.addStretch()
+        close = button("关闭")
+        close.clicked.connect(self.accept)
+        close.setDefault(True)
+        actions.addWidget(close)
+        layout.addLayout(actions)
+
+
+class LicenseButton(TextButton):
+    def __init__(self):
+        super().__init__("第三方许可")
+        self.setProperty("role", "flat")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setStyleSheet("QPushButton { color: #355fc0; font-size: 12px; padding: 0 2px; min-height: 16px; }")
+        self.clicked.connect(self.show_licenses)
+
+    @Slot()
+    def show_licenses(self):
+        LicenseDialog(self.window()).open()
 
 
 def website_link():
@@ -82,6 +143,19 @@ class AboutDialog(QDialog):
             column.addWidget(QLabel(scope))
             columns.addLayout(column, 1)
         layout.addWidget(formats)
+        layout.addSpacing(12)
+        libraries = QLabel("Qt · PySide6 · Shiboken6 © The Qt Company Ltd. and contributors\n"
+                           "asyncua © opcua-asyncio contributors")
+        libraries.setWordWrap(True)
+        libraries.setObjectName("aboutCredit")
+        layout.addWidget(libraries)
+        terms = QHBoxLayout()
+        terms.addWidget(LicenseButton())
+        versions = QLabel("LGPLv3 · GPLv3")
+        versions.setObjectName("aboutCredit")
+        terms.addWidget(versions)
+        terms.addStretch()
+        layout.addLayout(terms)
         layout.addSpacing(16)
 
         actions = QHBoxLayout()

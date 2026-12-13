@@ -29,15 +29,44 @@ internal static partial class Snapshot
             using var addMetadata = readAccess ? Prepare(destination, tx,
                 "INSERT INTO member_metadata(leaf_id,hmi_readable) VALUES(last_insert_rowid(),1)") : null;
             using var addOrigin = Prepare(destination, tx, "INSERT INTO origin VALUES($p,$v,$d,$s)", "$p","$v","$d","$s");
-            Bind(addOrigin, origin.Name, origin.Version, filter.Db, filter.Any || scope?.IsSubset == true);
+            Bind(addOrigin, origin.DisplayName, origin.Version, filter.Db, filter.Any || scope?.IsSubset == true);
             addOrigin.ExecuteNonQuery();
+            if (origin.ConfirmedSource != null)
+                StoreEntryName(destination, tx, origin.Name);
             using var addBlock = Prepare(destination, tx,
                 "INSERT INTO blocks(plc,db_number,db_name,optimized) VALUES($p,$n,$b,$o) RETURNING id",
                 "$p", "$n", "$b", "$o");
             using var addLeaf = Prepare(destination, tx,
                 "INSERT INTO leaves VALUES($b,$s,$p,$y,$t,$l,$a,$v)", "$b","$s","$p","$y","$t","$l","$a","$v");
             using var addClassic = origin.Version == ClassicReader.Version ? PrepareClassicInfo(destination, tx) : null;
+            bool recoverBlocks = initializeReview && addClassic == null;
+            List<ScanFailure> failures = [];
             foreach (var block in OfflineProject.Read(origin, filter, scope, readAccess))
+            {
+                if (!recoverBlocks)
+                {
+                    StoreBlock(block);
+                    continue;
+                }
+                tx.Save("reading_db");
+                var before = (allowed, blocked, unknownAccess);
+                try
+                {
+                    StoreBlock(block);
+                }
+                catch (Exception ex) when (ex is InvalidDataException or NotSupportedException
+                    or System.Xml.XmlException or FormatException or OverflowException)
+                {
+                    // A decoder can fail after yielding members. Keep neither those rows nor their HMI metadata.
+                    tx.Rollback("reading_db");
+                    (allowed, blocked, unknownAccess) = before;
+                    failures.Add(new(block.Plc, block.Number, block.Name, block.Optimized, ex.Message));
+                }
+                tx.Release("reading_db");
+            }
+            if (failures.Count > 0) StoreFailures(destination, tx, failures);
+
+            void StoreBlock(ProjectBlock block)
             {
                 Bind(addBlock, block.Plc, block.Number, block.Name, block.Optimized);
                 long id = (long)addBlock.ExecuteScalar()!;
@@ -134,6 +163,7 @@ internal static partial class Snapshot
                 """);
         }
         CopyMetadata(destination, tx);
+        CopyFailures(destination, tx);
         Execute(destination, tx, Indexes);
         tx.Commit();
     }

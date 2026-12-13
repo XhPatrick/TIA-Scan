@@ -45,8 +45,41 @@ internal static partial class NativeProject
             if (!int.TryParse((string?)member.Attribute("SubPartIndex"), out int index)
                 || !externals.TryGetValue(index, out var binding) || !systemTypes.TryGetValue(slots[index], out var linked))
                 return false;
+            if ((optimizedS71200V14 || optimizedS71200V20) && linked == "P2P_Rc_Seq" && (string?)member.Attribute("RID") == "0x02180249")
+            {
+                if (Required(member, "Type") != "Array[1..4] of P2P_Rc_Seq"
+                    || !binding.Elements("Usage").Any(u => (string?)u.Attribute("Name") == name && (string?)u.Attribute("Path") == path))
+                    throw new InvalidDataException($"串行接收条件 {name} 的数组用途不符。");
+                return true;
+            }
             if (binding.Attribute("LibraryRID") != null)
                 return BindLibraryMember(member, name, path, binding);
+            if (optimizedS71200V14 && linked is ("USS_BASE" or "P2P_USS_BASE" or "P2P_USS2_BASE"))
+            {
+                CheckV14UssOperand(linked, member, binding, name, path);
+                return true;
+            }
+            if (linked == "IEC_DCOUNTER")
+            {
+                string type = Required(member, "Type");
+                bool array = type.StartsWith("Array[", StringComparison.Ordinal);
+                if (ElementType(type) != linked || Required(member, "RID") != (array ? "0x02010046" : "0x02000046")
+                    || !binding.Elements("Usage").Any(u => (string?)u.Attribute("Path") == path
+                        && (string?)u.Attribute("Name") == name && (string?)u.Attribute("Section") == (array ? null : "InOut")))
+                    throw new InvalidDataException($"成员 {name} 与 IEC_DCOUNTER 的类型或用途不符。");
+                // The array owns its elements. The scalar InOut section holds only a pointer.
+                if (!array)
+                {
+                    var root = binding.Parent?.Parent;
+                    if ((int?)root?.Element("Offsets")?.Attribute("SlotPointerCount") != 1
+                        || member.Parent?.Elements("Member").Count() != 1
+                        || member.Parent.Element("Offsets")?.Elements("o").ToArray() is not [var pointer]
+                        || (int?)pointer.Attribute("SlotNo") != 0 || pointer.Attributes().Count() != 1)
+                        throw new InvalidDataException($"成员 {name} 与 IEC_DCOUNTER 的 InOut 指针槽不符。");
+                    member.SetAttributeValue("ReferenceParameter", true);
+                }
+                return true;
+            }
             if (binding.Attribute("ModbusOperand") is { } operand)
             {
                 string declaredType = linked switch { "T_CON" => "TCON", "T_DISCON" => "TDISCON",
@@ -74,7 +107,17 @@ internal static partial class NativeProject
                     throw new InvalidDataException($"GRAPH 成员 {name} 的类型与用途不符。");
                 return true;
             }
-            bool motion = MotionV2Numbers.TryGetValue(linked, out uint motionNumber);
+            if (linked == "TO_PositioningAxis")
+            {
+                if (Required(member, "RID") != "0x02040036" || Required(member, "Type") != linked
+                    || member.Attribute("StdO") != null || !binding.Elements("Usage").Any(u =>
+                        (string?)u.Attribute("Path") == path && (string?)u.Attribute("Name") == name))
+                    throw new InvalidDataException($"定位轴 {name} 的参数类型或用途不符。");
+                member.SetAttributeValue("MotionObjectReference", true);
+                return true;
+            }
+            bool motion = (uint?)binding.Attribute("MotionFbNumber") is uint motionNumber
+                || MotionV2Numbers.TryGetValue(linked, out motionNumber);
             if (motion || linked is "TON_SFB" or "GET_SFB" or "PUT_SFB" or "GET_E" or "PUT_E" or "GET_SFB_PART_CLASSIC" or "PUT_SFB_PART_CLASSIC" or "RDREC_CLASSIC" or "WRREC_CLASSIC")
             {
                 string marker = motion ? $"0x{(0x02050000u | motionNumber):X8}" : linked switch
@@ -113,10 +156,11 @@ internal static partial class NativeProject
                     throw new InvalidDataException($"Modbus 数据区数组 {name} 与接口用途记录不符。");
                 return true;
             }
-            bool ipParameter = (!extendedInterface || standardV21S71500) && linked is ("TCON_IP_v4" or "IP_V4")
+            bool ipParameter = (!extendedInterface || standardV21S71500 || v20S71200Connection) && linked is ("TCON_IP_v4" or "IP_V4")
+                || optimizedS71200V14 && linked is ("IF_CONF_Header" or "IF_CONF_v4")
                 || s71500V16 && optimized && linked is ("TCON_IP_RFC" or "TSelector")
                 || (projectVersion == V19.Version || standardV21S71500) && linked == "TADDR_Param"
-                || optimizedS71500V18 && linked is ("TCON_QDN_SEC" or "TCON_QDN" or "TCON_IP_V4_SEC")
+                || (optimizedS71500V18 || optimizedS71200V20) && linked is ("TCON_QDN_SEC" or "TCON_QDN" or "TCON_IP_V4_SEC")
                 || optimizedEt200V18 && linked == "TCON_Param";
             bool receive = (optimizedS71500V18 || s71500V17 && optimized) && linked == "TRCV";
             if (!(ipParameter || receive || IsCommunicationType(linked) || linked is "GET_IM_DATA" or "IM0_Data" or "IM0_Version"
@@ -129,6 +173,8 @@ internal static partial class NativeProject
             {
                 ("TCON_IP_v4", "TCON_IP_v4") when ipParameter => "0x0200020B",
                 ("IP_V4", "IP_V4") when ipParameter => "0x02000209",
+                ("IF_CONF_Header", "IF_CONF_Header") when optimizedS71200V14 => "0x0200021C",
+                ("IF_CONF_v4", "IF_CONF_v4") when optimizedS71200V14 => "0x0200021D",
                 ("TCON_IP_RFC", "TCON_IP_RFC") when ipParameter => "0x0200020C",
                 ("TSelector", "TSelector") when ipParameter => "0x0200020A",
                 ("TADDR_Param", "TADDR_Param") when ipParameter => "0x02000202",
@@ -142,8 +188,8 @@ internal static partial class NativeProject
                 ("T__CON" or "T_CON", "TCON") => "0x0203006D",
                 ("T_RCV" or "T__RCV", "TRCV") or ("T__RCV", "TURCV") => "0x02030097",
                 ("T_SEND" or "T__SEND", "TSEND") or ("T__SEND", "TUSEND") => "0x02030096",
-                ("T_RCV", "TURCV") when optimizedS71200V17 => "0x02030097",
-                ("T_SEND", "TUSEND") when optimizedS71200V17 => "0x02030096",
+                ("T_RCV", "TURCV") when optimizedS71200V16 || optimizedS71200V17 || optimizedS71200V20 => "0x02030097",
+                ("T_SEND", "TUSEND") when optimizedS71200V17 || optimizedS71200V20 => "0x02030096",
                 ("T_DISCON", "TDISCON") => "0x02030067",
                 ("T_DIAG", "T_DIAG") => "0x0203006A",
                 ("T_RESET", "T_RESET") => "0x0203006B",

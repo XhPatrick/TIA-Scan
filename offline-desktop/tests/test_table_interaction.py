@@ -1,4 +1,5 @@
 import csv
+import gc
 import io
 import os
 import sqlite3
@@ -14,6 +15,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QTableView
 
 from scan_ui.i18n import tr
+from scan_ui.results.model import ADDRESS, BATCH
 from scan_ui.workspace import Workspace
 
 
@@ -46,6 +48,8 @@ class SnapshotTableCase(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def open_table(self, count, *, prepare=None, **snapshot_options):
+        # Collect previous test windows and their signal handlers on the GUI thread.
+        gc.collect()
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         path = Path(self.folder.name) / "conveyor.sqlite"
@@ -129,6 +133,18 @@ class TableInteraction(SnapshotTableCase):
 
 
 class PointAddresses(SnapshotTableCase):
+    def test_copy_address_after_jump_to_unloaded_page_preserves_scan_row(self):
+        leaves = [(f"Speed{i}", "Real", 32 * i, f"DB8.DBD{4 * i}", "absolute") for i in range(BATCH + 1)]
+        self.open_table(len(leaves), block=(8, "Line", 0), leaves=leaves, policy=1)
+        copied = []
+        self.window.review.result_copied.connect(lambda text, row: copied.append((text, row)))
+        self.table.setFocus()
+        self.table.setCurrentIndex(self.model.index(BATCH, ADDRESS))
+        self.assertIsNone(self.table.currentIndex().data())
+        self.wait_for(lambda: self.table.currentIndex().data() is not None)
+        QTest.keyClick(self.table, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(copied, [(f"DB8.DBD{4 * BATCH}", self.model.member(BATCH))])
+
     def test_twin_blocks_keep_controller_across_selection_export_and_session_reopen(self):
         def add_twin(path):
             with closing(sqlite3.connect(path)) as db, db:

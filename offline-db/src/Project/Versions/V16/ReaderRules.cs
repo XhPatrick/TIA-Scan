@@ -8,6 +8,7 @@ internal static partial class NativeProject
     private sealed partial class InterfaceReader
     {
         private readonly bool optimizedS71200V16 = optimized && projectVersion == V16.Version && Text(index.Read(cpu), 64, 38) == "S71200.CPU";
+        private readonly bool optimizedEt200V16 = optimized && projectVersion == V16.Version && Text(index.Read(cpu), 64, 38) == "ET200SP.CPU";
 
         private readonly bool s71500V16 = projectVersion == V16.Version && Text(index.Read(cpu), 64, 38) == "S71500.CPU";
 

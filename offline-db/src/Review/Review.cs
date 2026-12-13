@@ -20,8 +20,11 @@ internal static partial class Snapshot
         CREATE TABLE review_profile (id INTEGER PRIMARY KEY CHECK(id=1), settings TEXT NOT NULL);
         """;
     // Leaf ids follow the order in which the decoder walks declarations and array elements.
-    private const string ReviewSource = " FROM blocks b CROSS JOIN leaves l ON l.block_id=b.id CROSS JOIN review_rows r ON r.id=l.rowid";
-    private const string ReviewOrder = " ORDER BY b.plc,b.db_number,l.rowid";
+    private const string ReviewRows = " CROSS JOIN review_rows r ON r.id=l.rowid";
+    private const string ReviewSource = " FROM blocks b CROSS JOIN leaves l ON l.block_id=b.id" + ReviewRows;
+    private const string AddressSource = " FROM leaves l JOIN blocks b ON b.id=l.block_id" + ReviewRows;
+    private const string ReviewOrderFields = "b.plc,b.db_number,l.rowid";
+    private const string ReviewOrder = " ORDER BY " + ReviewOrderFields;
     private const string ReviewOrderIndex = "CREATE INDEX IF NOT EXISTS leaves_declaration ON leaves(block_id);";
     private const string ReviewColumns = Columns + ",r.id,r.picked,r.alarm,r.trend,r.deadband,";
     private const string Included = " WHERE r.active=1";
@@ -30,6 +33,7 @@ internal static partial class Snapshot
     {
         public string Action { get; set; } = "page";
         public string? Query { get; set; }
+        public bool AddressPrefix { get; set; }
         public string? Plc { get; set; }
         public string? BlockPlc { get; set; }
         public int? DbNumber { get; set; }
@@ -68,12 +72,12 @@ internal static partial class Snapshot
         Execute(db, tx, ReviewOrderIndex);
     }
 
-    private static (string Source, string Columns) ReviewProjection(SqliteConnection db, SqliteTransaction tx)
+    private static (string Source, string Columns) ReviewProjection(SqliteConnection db, SqliteTransaction tx, string source = ReviewSource)
     {
         if (HasMetadata(db, tx, "main"))
-            return (ReviewSource + " LEFT JOIN member_metadata m ON m.leaf_id=l.rowid",
+            return (source + " LEFT JOIN member_metadata m ON m.leaf_id=l.rowid",
                 ReviewColumns + "m.hmi_readable");
-        return (ReviewSource, ReviewColumns + "NULL");
+        return (source, ReviewColumns + "NULL");
     }
 
     internal static void ReviewProfile(string input)
@@ -146,8 +150,8 @@ internal static partial class Snapshot
             response.Write("{}"u8);
             return;
         }
-        var projection = ReviewProjection(db, tx);
-        string visible = ReviewWhere(db, request, blockScope);
+        string visible = ReviewWhere(db, request, blockScope, out bool addressPrefix);
+        var projection = ReviewProjection(db, tx, addressPrefix ? AddressSource : ReviewSource);
         switch (request.Action)
         {
             case "types":
@@ -160,7 +164,9 @@ internal static partial class Snapshot
                     writer.WriteStartObject();
                     using var window = db.CreateCommand();
                     window.Transaction = tx;
-                    WriteReviewWindow(writer, window, projection, visible, request.Skip, request.Take);
+                    string order = addressPrefix
+                        ? " ORDER BY (l.absolute_address=review_address()) DESC," + ReviewOrderFields : ReviewOrder;
+                    WriteReviewWindow(writer, window, projection, visible, request.Skip, request.Take, order);
                     writer.WriteEndObject();
                 }
                 return;
@@ -253,13 +259,13 @@ internal static partial class Snapshot
     }
 
     private static void WriteReviewWindow(Utf8JsonWriter json, SqliteCommand cmd,
-        (string Source, string Columns) projection, string visible, long skip, int take)
+        (string Source, string Columns) projection, string visible, long skip, int take, string order = ReviewOrder)
     {
         json.WriteNumber("skip", skip);
         json.WriteStartArray("rows");
         if (take > 0)
         {
-            cmd.CommandText = "SELECT " + projection.Columns + projection.Source + visible + ReviewOrder + " LIMIT $take OFFSET $skip";
+            cmd.CommandText = "SELECT " + projection.Columns + projection.Source + visible + order + " LIMIT $take OFFSET $skip";
             cmd.Parameters.AddWithValue("$take", take);
             cmd.Parameters.AddWithValue("$skip", skip);
             using var rows = cmd.ExecuteReader();

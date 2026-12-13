@@ -63,8 +63,13 @@ internal sealed partial class NativeIndex : IDisposable
                 {
                     database.Position = entry.Offset;
                     database.ReadExactly(recordHeader);
-                    if (entry.Offset < HeaderSize || Id(recordHeader, 4) != key
-                        || new Guid(recordHeader.Slice(28, 16)) != entry.Guid)
+                    if (entry.Offset < HeaderSize || Id(recordHeader, 4) != key)
+                        throw new InvalidDataException($"索引条目 {pos} 与工程数据记录不匹配。");
+                    // V14 also writes a physical close marker. Like the positionless
+                    // 0x70015 entries below, it has no persistent object identity.
+                    if (key.Type == 0x70015 && entry.Flags == 0 && U32(recordHeader, 0) == 101 && IsCloseMarker())
+                        continue;
+                    if (new Guid(recordHeader.Slice(28, 16)) != entry.Guid)
                         throw new InvalidDataException($"索引条目 {pos} 与工程数据记录不匹配。");
                 }
                 else if (key.Type != 0x70015 && (entry.Flags & 4) == 0)
@@ -86,14 +91,23 @@ internal sealed partial class NativeIndex : IDisposable
     internal IEnumerable<ObjectId> CurrentObjects(uint type) =>
         Objects(type).Where(key => (entries[key].Flags & ~128) == 0);
 
+    private bool IsCloseMarker()
+    {
+        Span<byte> tail = stackalloc byte[101 - 44];
+        database.ReadExactly(tail);
+        return U32(tail, 0) == 52 && U32(tail, 34) == uint.MaxValue
+            && tail.Slice(38, 10).SequenceEqual("\n##CLOSE##"u8)
+            && U32(tail, 52) == 52 && tail[^1] == 0xff;
+    }
+
     internal IEnumerable<ObjectId> DataBlocks(ObjectId project, string version)
     {
         foreach (var key in Objects(0x221002))
         {
             var entry = entries[key];
             if (version is V19.Version or V21.Version && entry.Flags == 0x20 && IsLibraryReference(key, entry, version)) continue;
-            if (version == V18.Version && entry.Flags == 0x20 &&
-                IsFolderReference(key, entry, project)) continue;
+            if (version is V16.Version or V18.Version && entry.Flags == 0x20 &&
+                IsFolderReference(key, entry, project, version)) continue;
             if (version == V15.Version && entry.Flags == 0x20 && entry.Volume == 0 &&
                 IsLibraryTagPlaceholder(key, entry)) continue;
             yield return key;
@@ -129,16 +143,18 @@ internal sealed partial class NativeIndex : IDisposable
     // A V18 folder may retain a named reference alongside its current program blocks.
     // Such a record has neither a DB number nor an interface. Only its paired
     // reference relations distinguish it from an unsupported live data block.
-    private bool IsFolderReference(ObjectId key, Entry entry, ObjectId project)
+    private bool IsFolderReference(ObjectId key, Entry entry, ObjectId project, string version)
     {
         var record = ReadRecord(key, entry);
         if (record.Length < 140 || record[24] != 0x20 || record[26] != 24
-            || record[27] is not (9 or 11) || U32(record, 108) != 0) return false;
+            || !(version == V16.Version ? record[27] == 8 : record[27] is 9 or 11)
+            || U32(record, 108) != 0) return false;
         var owners = Relations(record, 132);
         var parent = owners.FirstOrDefault(r => r.Kind == 0x12012).Id;
         var cpu = owners.FirstOrDefault(r => r.Kind == 0x12003).Id;
         if (owners.Count != 3 || !owners.Contains((0x1200cu, project)) ||
             cpu.Type != 0x10101c || parent.Type != 0x2100e) return false;
+        if (version == V16.Version) return IsV16ProgramReference(record, key, parent, project, cpu);
         // In this V18 layout both the named placeholder and its subfolder are
         // reference records. The current PLC program root retains the subfolder
         // through the same pair of links.
@@ -190,7 +206,7 @@ internal sealed partial class NativeIndex : IDisposable
 
     internal byte[] ReadProgramFolder(ObjectId key, ObjectId project, ObjectId cpu, string version)
     {
-        var record = Read(key, version is V15.Version or V16.Version or V18.Version or V19.Version or V20.Version or V21.Version ? (project, cpu, version) : null);
+        var record = Read(key, version is V14.Version or V15.Version or V16.Version or V18.Version or V19.Version or V20.Version or V21.Version ? (project, cpu, version) : null);
         bool earlyRoot = (version is V15_1.Version or V16.Version or V17.Version || version == V15.Version && (record[26], record[27]) == (0x20, 5))
             && IsEarlyRootVector(record, version);
         bool v20Group = IsV20UserFolder(record, version);
@@ -208,13 +224,14 @@ internal sealed partial class NativeIndex : IDisposable
 
     internal static bool IsEarlyRootVector(byte[] record, string version) =>
         (version, record[26], record[27]) is (V15.Version, 0x1f or 0x23, 4) or (V15_1.Version or V17.Version, 0x23, 5)
-            or (V15.Version, 0x20, 5) or (V16.Version, V16.FolderVector, 6)
+            or (V15.Version, 0x20, 5) or (V16.Version, V16.FolderVector, 6) or (V16.Version, 0x28, 8)
+            or (V17.Version, 0x22, 3 or 6)
             or (V18.Version, 0x26, 5) or (V18.Version, 0x25, 9 or 11)
         && Text(record, 60, 14) == "ProgramBlocksFolder" && Text(record, 60, 18) == "ProgramBlocksFolder";
 
     internal static bool IsEarlyResourceVector(byte[] record, string version) =>
         (version, record[26], record[27]) is (V15.Version, 0x23, 4) or (V15_1.Version, 0x23, 5)
-            or (V16.Version, V16.FolderVector, 6) or (V17.Version, 0x23, 3)
+            or (V16.Version, V16.FolderVector, 6) or (V16.Version, 0x29, 4) or (V17.Version, 0x23, 3)
         && Text(record, 60, 14) == "ProgramResourcesFolder" && Text(record, 60, 18) == "ProgramResourcesFolder";
 
     private byte[] Read(ObjectId key, (ObjectId Project, ObjectId Cpu, string Version)? folder)
@@ -231,7 +248,8 @@ internal sealed partial class NativeIndex : IDisposable
             var parents = Relations(bytes, 72);
             bool knownRoot = (owner.Version, bytes[26], bytes[27]) == (V21.Version, 9, 11)
                 || (IsEarlyRootVector(bytes, owner.Version) || owner.Version != V20.Version && IsProgramFolderVector(bytes, owner.Version) ||
-                    (owner.Version, bytes[26], bytes[27]) == (V20.Version, 9, 4)
+                    (owner.Version == V20.Version || owner.Version == V14.Version && bytes[24] == 0 && bytes[25] == 0)
+                    && (bytes[26], bytes[27]) == (9, 4)
                     && Text(bytes, 60, 18) == "ProgramBlocksFolder" ||
                     (owner.Version, bytes[26], bytes[27]) is (V18.Version, 9, 2 or 6)
                     && Text(bytes, 60, 18) == "ProgramBlocksFolder")

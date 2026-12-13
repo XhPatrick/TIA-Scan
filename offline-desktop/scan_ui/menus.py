@@ -2,15 +2,17 @@ from functools import partial
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
-from PySide6.QtWidgets import QApplication, QMenu
+from PySide6.QtWidgets import QMenu
 
 from .i18n import language, tr
+from .results.model import ADDRESS
 
 
 class WorkspaceMenus:
     def __init__(self, window):
         self.labels = []
         self.table = window.points.table
+        self.workspace = window
         self.file = QMenu(window)
         for opener in (window.project.browse, window.points.open_project):
             opener.setMenu(self.file)
@@ -40,7 +42,9 @@ class WorkspaceMenus:
         self.all_blocks = self._action(edit, "显示所有数据块", partial(review.select_block, None))
         self.table.customContextMenuRequested.connect(self._point_menu)
         self.table.selectionModel().currentChanged.connect(self._update_copy_cell)
-        QShortcut(QKeySequence("Ctrl+F"), window).activated.connect(window.points.query.setFocus)
+        self.table.model().dataChanged.connect(self._update_copy_cell)
+        self.search = QShortcut(QKeySequence("Ctrl+F"), window)
+        self.search.activated.connect(window.points.query.setFocus)
 
         for action in (self.load, self.save):
             window.addAction(action)
@@ -82,25 +86,35 @@ class WorkspaceMenus:
         self.table.setCurrentIndex(self.table.indexAt(position))
         menu = QMenu(self.table)
         menu.addActions([self.copy_cell, self.copy_checked])
+        index = self.table.currentIndex()
+        row = self.table.model().member(index.row()) if index.isValid() else None
+        test = menu.addAction(tr("在线测试此点位"))
+        test.setEnabled(row is not None and self.select.isEnabled() and not self.workspace.online.testing_connection)
+        test.triggered.connect(lambda: self.workspace.test_tag(row))
         menu.addSeparator()
         menu.addActions([self.select, self.clear, self.delete, self.apply, self.restore, self.all_blocks])
         menu.exec(self.table.viewport().mapToGlobal(position))
         menu.deleteLater()
 
     def _copy_cell(self):
-        value = self.table.currentIndex().data()
+        index = self.table.currentIndex()
+        value = index.data()
         if value is not None:
-            QApplication.clipboard().setText(value)
+            row = self.table.model().member(index.row()) if index.column() == ADDRESS else None
+            self.workspace.review.copy_result(value, row)
 
-    def _update_copy_cell(self, _current=None, _previous=None):
+    def _update_copy_cell(self):
         index = self.table.currentIndex()
         self.copy_cell.setEnabled(self.select.isEnabled() and index.column() > 0 and index.data() is not None)
 
     def update(self, busy, loaded, page):
+        scanning = self.workspace.pages.currentIndex() == 0
+        self.search.setEnabled(loaded and scanning)
         for action in (self.load, self.edit_rules, self.read_config, self.write_config, self.open_project, self.open_folder, self.open_path):
             action.setEnabled(not busy)
-        for action in (self.save, self.apply, self.restore, self.all_blocks):
+        for action in (self.apply, self.restore, self.all_blocks):
             action.setEnabled(loaded and not busy)
+        self.save.setEnabled(loaded and scanning and not busy)
         has_matches = not busy and page.get("total", 0) > 0
         has_picks = not busy and page.get("checked_count", 0) > 0
         self.select.setEnabled(has_matches)

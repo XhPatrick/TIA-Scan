@@ -7,10 +7,9 @@ from pathlib import Path
 import re
 import shutil
 import struct
-import subprocess
 from tempfile import TemporaryDirectory
 
-from compare_tia import cli
+from compare_tia import check_failed_block, cli
 
 
 BLOCK = "MC20_Instance"
@@ -92,7 +91,7 @@ def check_snapshot(engine, snapshot, request, plc, number, bits):
         raise AssertionError(f"{snapshot.name}: address search for {address} did not isolate {probe}")
 
 
-def check_compiled_instance(engine, project, scope, work, number):
+def check_compiled_instance(engine, project, block, work):
     # The pinned V20 compiler produced an independent 42-byte image for this DB.
     original = (project.parent / "System" / "PEData.plf").read_bytes()
     index = (project.parent / "System" / "PEData.idx").read_bytes()
@@ -105,7 +104,7 @@ def check_compiled_instance(engine, project, scope, work, number):
     owners = record + struct.unpack_from("<I", original, record + 72)[0]
     assert struct.unpack_from("<IIQ", original, owners + 4) == (0x2204B, 0x221002, 0xC67)
     request = work / "instance-scope.json"
-    request.write_text(json.dumps({"standard_only": True, "blocks": scope}), encoding="utf-8")
+    request.write_text(json.dumps({"standard_only": True, "blocks": [block]}), encoding="utf-8")
     for mode in ("short-image", "different-owner"):
         system = work / mode / "System"
         system.mkdir(parents=True)
@@ -119,10 +118,8 @@ def check_compiled_instance(engine, project, scope, work, number):
         else:
             struct.pack_into("<Q", store, owners + 12, 0xC68)
         (system / "PEData.plf").write_bytes(store)
-        for command, args in (("read", ("--db", str(number))), ("review-project", (request,))):
-            output = system.parent / (command + ".sqlite")
-            proc = subprocess.run([engine, command, copy, output, *args], capture_output=True, encoding="utf-8", timeout=60)
-            assert proc.returncode and "实例 DB" in proc.stderr and not output.exists(), (mode, command, proc.stderr)
+        reason = "大小与父 FB 标准区不符" if mode == "short-image" else "归属不符"
+        check_failed_block(engine, copy, request, block, "实例 DB 的编译映像" + reason)
 
 
 def verify(engine, project, reference, work):
@@ -149,7 +146,7 @@ def verify(engine, project, reference, work):
         check_snapshot(engine, snapshot, request, plc, number, bits)
     observed = sum(bits[p] is not None for p in SLOTS)
     if digest == "8ae14ebc1ea63e0ebffbb6d38ef223b5160defcc00fb5c1867983ef42a62af6d":
-        check_compiled_instance(engine, project, matched, work, number)
+        check_compiled_instance(engine, project, matched[0], work)
     print(f"{project.name}, {plc} DB{number}: 13 values, two indirect parameters, search and reopened export matched. "
           f"TIA provided {observed}/2 reference-slot offsets.")
 

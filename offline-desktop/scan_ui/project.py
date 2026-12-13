@@ -33,6 +33,13 @@ class ProjectPanel(QFrame):
         self.db_count.hide()
         heading.addWidget(self.db_count)
         stack.addLayout(heading)
+        self.source_note = QLabel()
+        self.source_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.source_note.setStyleSheet("color: #99530f; padding: 5px 5px 0;")
+        self.source_note.setWordWrap(True)
+        self.source_note.hide()
+        self.source_names = None
+        stack.addWidget(self.source_note)
         stack.addSpacing(9)
         self.tree = QTreeWidget()
         self.tree.setObjectName("projectTree")
@@ -59,26 +66,29 @@ class ProjectPanel(QFrame):
 
         self.browse = OpenProjectButton()
         self.scan = button("重新扫描", "flat", "scan")
-        actions = QHBoxLayout()
-        actions.setSpacing(4)
+        self.actions = QHBoxLayout()
+        self.actions.setSpacing(4)
         for control in (self.browse, self.scan):
             control.setProperty("role", "sidebar")
             control.setFixedHeight(31)
             control.setIconSize(QSize(16, 16))
-            actions.addWidget(control)
-        stack.addLayout(actions)
+            self.actions.addWidget(control)
+        stack.addLayout(self.actions)
         self.browse.clicked.connect(self.choose_file)
         self.leaves = {}
         self.program_groups = []
         self.active = None
         self.block_icon = icon("db", "#7183a0")
         self.active_icon = icon("db", "#365fa8")
+        self.warning_icon = icon("warning", "#ac5b0d")
         self.number_font = QFont("Consolas")
         self.number_font.setPixelSize(12)
         language.changed.connect(self._retranslate)
         self._retranslate()
 
     def set_catalog(self, catalog):
+        self.source_names = (catalog["entry_name"], catalog["project_name"]) if catalog.get("entry_name") else None
+        self._show_source()
         with QSignalBlocker(self.tree):
             self.tree.clear()
             self.active = None
@@ -88,6 +98,7 @@ class ProjectPanel(QFrame):
             groups = {}
             number_metrics = QFontMetrics(self.number_font)
             number_width = 36
+            skipped = 0
             for block in catalog.get("blocks", ()):
                 plc, number = block["plc"], block["db_number"]
                 if plc not in controllers:
@@ -116,17 +127,21 @@ class ProjectPanel(QFrame):
                 item.setFont(1, self.number_font)
                 item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 item.setData(0, BLOCK, block)
-                item.setIcon(0, self.block_icon)
-                item.setForeground(1, QBrush(QColor("#64738a")))
+                reason = block.get("unsupported_reason")
+                if reason:
+                    skipped += bool(number)
+                    item.setData(0, Qt.ItemDataRole.AccessibleDescriptionRole, reason)
+                item.setIcon(0, self.warning_icon if reason else self.block_icon)
+                item.setForeground(1, QBrush(QColor("#99530f" if reason else "#64738a")))
                 detail = " · ".join(filter(None, (block["db_name"], identifier, block.get("name_source"))))
-                tooltip = "\n".join(filter(None, (detail, block.get("unsupported_reason"), block.get("layout_note"))))
+                tooltip = "\n".join(filter(None, (detail, reason, block.get("layout_note"))))
                 item.setToolTip(0, tooltip)
                 item.setToolTip(1, tooltip)
                 self.leaves[(plc, number)] = item
             self.tree.setColumnWidth(1, number_width)
             self.tree.expandToDepth(1)
             dbs = sum(1 for _, number in self.leaves if number)
-            self.db_count.setText(f"{dbs:,} DB")
+            self.db_count.setText(f"{dbs - skipped:,} / {dbs:,} DB" if skipped else f"{dbs:,} DB")
             self.db_count.setVisible(bool(dbs))
         self.select_block(None)
 
@@ -135,12 +150,13 @@ class ProjectPanel(QFrame):
         if item is self.active and item is self.tree.currentItem():
             return
         with QSignalBlocker(self.tree):
-            if self.active is not None:
+            if self.active is not None and not self.active.data(0, BLOCK).get("unsupported_reason"):
                 self.active.setIcon(0, self.block_icon)
             self.tree.clearSelection()
             self.tree.setCurrentItem(item)
             if item is not None:
-                item.setIcon(0, self.active_icon)
+                if not block.get("unsupported_reason"):
+                    item.setIcon(0, self.active_icon)
                 if item is not self.active:
                     self.tree.scrollToItem(item)
             self.active = item
@@ -148,11 +164,31 @@ class ProjectPanel(QFrame):
     def _selection_changed(self, item, _):
         self.block_selected.emit(item.data(0, BLOCK) if item is not None else None)
 
+    def _arrange_actions(self):
+        row_width = self.browse.sizeHint().width() + self.scan.sizeHint().width() + self.actions.spacing()
+        margins = self.layout().contentsMargins()
+        available = self.width() - margins.left() - margins.right()
+        direction = QHBoxLayout.Direction
+        self.actions.setDirection(direction.LeftToRight if row_width <= available else direction.TopToBottom)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._arrange_actions()
+
+    def _show_source(self):
+        self.source_note.setVisible(self.source_names is not None)
+        if self.source_names:
+            entry, database = self.source_names
+            self.source_note.setText(tr("入口与库名不同 · 只读"))
+            self.source_note.setToolTip(tr("入口名　{entry}\n库内名　{database}", entry=entry, database=database))
+
     def _retranslate(self):
+        self._show_source()
         self.title.setText(tr("项目树"))
         self.tree.setAccessibleName(self.title.text())
         for item in self.program_groups:
             item.setText(0, tr("程序块"))
+        self._arrange_actions()
 
     def choose_file(self):
         path, _ = QFileDialog.getOpenFileName(self, tr("选择 PLC 工程"), "",

@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace Ss.OfflineDb;
 
 internal sealed record ProjectScope(Dictionary<(string Plc, int Number), string?>? Blocks, bool StandardOnly,
-    bool HmiOnly, Snapshot.ReviewEvaluator? Rules, JsonElement? RuleProfile = null, string? Plc = null)
+    bool HmiOnly, Snapshot.ReviewEvaluator? Rules, JsonElement? RuleProfile = null, string? Plc = null,
+    ProjectSourceDifference? ConfirmedSource = null)
 {
     public bool IsSubset => Blocks != null || Plc != null || StandardOnly || HmiOnly || Rules?.HasBlockRules == true;
 
@@ -68,7 +69,10 @@ internal sealed record ProjectScope(Dictionary<(string Plc, int Number), string?
             if (selection?.Keys.Any(key => key.Item1 != selectedPlc) == true)
                 throw new InvalidDataException("所选数据块不属于同一 PLC。");
         }
-        return new(selection, standard.GetBoolean(), Flag("hmi_only"), rules, profile, selectedPlc);
+        ProjectSourceDifference? source = null;
+        if (applyToReview && !allowSymbolTable && root.TryGetProperty("confirmed_source", out var confirmation))
+            source = confirmation.Deserialize(CommandJson.Default.ProjectSourceDifference);
+        return new(selection, standard.GetBoolean(), Flag("hmi_only"), rules, profile, selectedPlc, source);
     }
 }
 
@@ -78,18 +82,19 @@ internal static class ScopeCommands
     {
         var entry = OfflineProject.Identify(input);
         var scope = ProjectScope.Load(request, review, allowSymbolTable: entry.Version == ClassicReader.Version);
-        Snapshot.ReadProject(entry, output, new Filters(null, null, null, null, null), scope, initializeReview: review);
+        Snapshot.ReadProject(entry with { ConfirmedSource = scope.ConfirmedSource }, output,
+            new Filters(null, null, null, null, null), scope, initializeReview: review);
     }
 
     internal static bool TryRun(string[] args)
     {
         switch (args)
         {
-            case ["scope", var project]:
-                var entry = OfflineProject.Identify(project);
+            case ["scope", var project, .. var options]:
+                var entry = DesktopProjectCommands.ForSelection(project, options);
                 var blocks = OfflineProject.Inventory(entry).OrderBy(b => b.Plc, StringComparer.Ordinal)
-                    .ThenBy(b => b.DbNumber);
-                var scope = new ScopeResponse(entry.Name, entry.Version, false, entry.Version == V21.Version, blocks);
+                    .ThenBy(b => b.DbNumber).ToArray();
+                var scope = new ScopeResponse(entry.DisplayName, entry.Version, false, entry.Version == V21.Version, blocks);
                 using (var output = Console.OpenStandardOutput())
                     JsonSerializer.Serialize(output, scope, CommandJson.Default.ScopeResponse);
                 return true;

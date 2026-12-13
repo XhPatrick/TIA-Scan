@@ -52,7 +52,7 @@ internal static partial class NativeProject
             if (Slice(Segment(fb, 104), 37, 1)[0] != 0 || Text(fb, 72, 40) != "FB" || One(links, CurrentInterface) != key
                 || One(links, Target) != cpu || (long?)root.Element("Offsets")?.Attribute("stdSize") is not > 0
                 || index.ReadCompiledFb(One(links, 0x2204e), owner, cpu, projectVersion) is not { } record
-                || FbTypeTable(record, 0) is not { } type || FbFieldSections(type) is not { } table || U32(table.Fields, 0) != 0x80000004)
+                || CompiledTypeTable(record, 0) is not { } type || CompiledFieldSections(type) is not { } table || U32(table.Fields, 0) != 0x80000004)
                 throw new NotSupportedException($"V20 标准 FB {key} 缺少已核验的当前编译布局。");
 
             var slots = Relations(index.Read(key), 76).Where(r => r.Kind == UsedParts).Select(r => r.Id).ToArray();

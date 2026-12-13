@@ -10,6 +10,37 @@ internal static partial class NativeProject
 {
     private sealed partial class InterfaceReader
     {
+        // Some optimized FBs omit the suffix of empty section slots. Keep holes
+        // inside the vector and verify that no stored part would be skipped.
+        private bool IsShortSectionVector(ObjectId key, XElement root, string? flags, ObjectId[] slots)
+        {
+            if (!optimized || slots.Length >= 6 || (string?)root.Attribute("RIdSlots") != "0"
+                || root.Element("Offsets") is not { } layout || layout.Attribute("stdSize") != null
+                || layout.Attribute("volSize") == null || layout.Element("ParamSize")?.Attribute("volSize") == null
+                || root.Element("Externals") != null || slots.Any(s => s != default && s.Type != Part))
+                return false;
+            bool known = slots switch
+            {
+                [] => optimizedS71200V16 && IsEmptyFbDeclaration(root, optimized: true),
+                [{ Type: Part }, { Type: Part }] =>
+                    optimizedS71200V16 && flags == "0x13" || s71500V16 && flags == "0x91",
+                [{ Type: Part }, { Type: Part }, { Type: 0 }, { Type: Part }] =>
+                    optimizedS71200V16 && flags is ("0x10" or "0x17") || s71500V16 && flags == "0x93",
+                [{ Type: Part }, { Type: Part }, { Type: 0 }, { Type: 0 }, { Type: Part }] =>
+                    optimizedS71200V151 && flags is "0x10" or "0x417" || s71500V16 && flags == "0x91"
+                    || optimizedS71200V17 && flags is "0x13" or "0x417",
+                [{ Type: Part }, { Type: Part }, { Type: 0 }, { Type: Part }, { Type: Part }] =>
+                    optimizedS71500V151 && flags == "0x417",
+                [{ Type: 0 }, { Type: 0 }, { Type: 0 }, { Type: Part }] =>
+                    optimizedV18Family == "S71200.CPU" && flags == "0x10",
+                _ => false
+            };
+            return known && !root.Elements("Member").Where((s, i) => (int?)s.Attribute("SubPartIndex") != i
+                    || (int?)s.Attribute("StdO") != 0 || s.HasElements || s.Attribute("RID") != null
+                    || s.Attribute("Type") != null || ((int?)s.Attribute("n") ?? 0) != 0).Any()
+                && index.PartsReferencing(key).ToHashSet().SetEquals(slots.Where(s => s.Type == Part));
+        }
+
         private void MergeMembers(XElement container, string parent, ObjectId[] slots, HashSet<int> used,
             IReadOnlyDictionary<int, XElement> externals, bool compactSystemFb = false, bool inlineSystem = false,
             (ObjectId Key, XElement Data)? graphStatics = null, int? standardFbEnd = null, bool shortUserFb = false)
@@ -42,6 +73,8 @@ internal static partial class NativeProject
                 bool inlineStruct = (projectVersion, optimized, (string?)member.Attribute("RID")) is
                     ((V17.Version or V18.Version, true, "0x93050000")
                     or (V16.Version, false, "0x0209FE01" or "0x0209FE02" or "0x0209FE03"))
+                    || optimizedG2V20 && slots.Length == 28 && name == "Func_Code_23_saved" && (int?)member.Attribute("SubPartIndex") == 26
+                        && (string?)member.Attribute("RID") == "0x93050000" && (int?)member.Attribute("n") == 4
                     || standardV14Family == "S7300.CPU" && (name, (string?)member.Attribute("RID")) is
                         (("HS_REQ_BYTE", "0x0209FE01") or ("HS_RESP_BYTE", "0x0209FE02") or ("SFC_PARAM", "0x0209FE03"))
                     || classicS7300V15 && (string?)member.Attribute("RID") == "0x0209FE01";
@@ -151,6 +184,12 @@ internal static partial class NativeProject
                 var bytes = index.Read(target);
                 CheckTarget(Relations(bytes, 64), false);
                 var label = Text(bytes, 44, 6);
+                if (parent.Length == 0 && !section && (string?)member.Attribute("Type") == "Struct"
+                    && IsDeclaredEmptyStruct(member, bytes, slot, label))
+                {
+                    member.SetAttributeValue("VerifiedEmptyStruct", true);
+                    continue;
+                }
                 var sub = graphStatics is { } graph && graph.Key == target ? graph.Data : Payload(bytes, false);
                 if (sub?.Name != "Member" || (section
                     ? !label.StartsWith($"BI:{name}Section:", StringComparison.Ordinal)

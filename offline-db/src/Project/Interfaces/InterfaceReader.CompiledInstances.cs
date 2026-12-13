@@ -90,7 +90,7 @@ internal static partial class NativeProject
                     || One(links, 0x2204e) is not { Type: 0x221010 } compiled)
                     return [];
                 var record = index.ReadCompiledFb(compiled, owner, cpu, projectVersion);
-                if (record != null && FbTypeTable(record, subtype) is { } type)
+                if (record != null && CompiledTypeTable(record, subtype) is { } type)
                     return NamedFbOperands(type, subtype, volatileStarts);
             }
             catch (Exception e) when (e is InvalidDataException or NotSupportedException or FormatException
@@ -102,10 +102,13 @@ internal static partial class NativeProject
             return [];
         }
 
-        private static byte[]? FbTypeTable(byte[] record, byte subtype)
+        private static byte[]? CompiledTypeTable(byte[] record, byte subtype)
         {
-            if (U32(record, 72) == 0) return null;
-            var data = Segment(record, 72);
+            // DB type tables and FB type tables share the packet format.
+            bool isDb = U32(record, 4) == 0x221011;
+            int field = isDb ? 64 : 72;
+            if (U32(record, field) == 0) return null;
+            var data = Segment(record, field);
             int start = checked((int)U32(data, 4));
             int at = start, size = 0;
             for (int shift = 0; shift <= 14; shift += 7)
@@ -119,13 +122,13 @@ internal static partial class NativeProject
                 var xml = ReadPagedXml(packet);
                 if (xml.Name != "TypeInfoContainer") return null;
                 var types = xml.Elements("TypeInfo").Select(t => Convert.FromHexString(t.Value))
-                    .Where(t => t.Length > 85 && t[9] == 0xa1 && t[10] == 0x93 && t[11] == subtype).Take(2).ToArray();
+                    .Where(t => t.Length > 85 && t[9] == 0xa1 && t[10] == (isDb ? 0x92 : 0x93) && t[11] == subtype).Take(2).ToArray();
                 return types is [var type] ? type : null;
             }
             return null;
         }
 
-        private static (byte[] Fields, byte[] Names)? FbFieldSections(byte[] type)
+        private static (byte[] Fields, byte[] Names)? CompiledFieldSections(byte[] type)
         {
             int at = Array.IndexOf(type, (byte)0xab, 85);
             if (at < 0) return null;
@@ -151,7 +154,7 @@ internal static partial class NativeProject
             Dictionary<string, (uint VolatileByte, uint CommunicationByte)>? volatileStarts)
         {
             uint header = volatileStarts == null ? 0x80000002u : 0x80000004u;
-            if (FbFieldSections(type) is not { } table || U32(table.Fields, 0) != header) return [];
+            if (CompiledFieldSections(type) is not { } table || U32(table.Fields, 0) != header) return [];
             var (fields, names) = table;
             Dictionary<string, (uint, uint, uint)> operands = [];
             var utf8 = new UTF8Encoding(false, true);

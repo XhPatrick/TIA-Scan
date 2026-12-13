@@ -41,6 +41,9 @@ internal static class ReviewFiles
         finally { File.Delete(temporary); }
     }
 
+    private static string[] WithNotice(string[] fields, string? notice) =>
+        notice == null ? fields : [.. fields, notice];
+
     private static string[] Fields(SqliteDataReader row)
     {
         string type = row.GetString(6);
@@ -80,8 +83,9 @@ internal static class ReviewFiles
             }
             writer.WriteLine();
         }
-        WriteLine(Headers);
-        Snapshot.VisitReviewRows(input, view, row => WriteLine(Fields(row)));
+        string? notice = Snapshot.SourceNotice(input);
+        WriteLine(WithNotice(Headers, notice == null ? null : "sourceNotice"));
+        Snapshot.VisitReviewRows(input, view, row => WriteLine(WithNotice(Fields(row), notice)));
     }
 
     private static void WriteJson(string input, Stream stream, string? view, string directory)
@@ -90,6 +94,7 @@ internal static class ReviewFiles
         json.WriteStartObject();
         json.WriteString("exportedAt", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
         json.WriteString("projectPath", "");
+        if (Snapshot.SourceNotice(input) is { } notice) json.WriteString("sourceNotice", notice);
         json.WriteString("outputDir", directory);
         json.WriteStartArray("rows");
         long count = 0, alarms = 0, trends = 0;
@@ -122,6 +127,8 @@ internal static class ReviewFiles
 
     private static void WriteExcel(string input, Stream stream, string? view)
     {
+        string? notice = Snapshot.SourceNotice(input);
+        var headers = WithNotice(Headers, notice == null ? null : "sourceNotice");
         using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
         XmlWriter Part(string path) => XmlWriter.Create(archive.CreateEntry(path, CompressionLevel.Fastest).Open(),
             new XmlWriterSettings { Encoding = new UTF8Encoding(false), CloseOutput = true });
@@ -143,7 +150,7 @@ internal static class ReviewFiles
             sheet = Part($"xl/worksheets/sheet{count}.xml");
             sheet.WriteStartElement("worksheet", SpreadsheetNs);
             sheet.WriteStartElement("cols", SpreadsheetNs);
-            for (int i = 0; i < Headers.Length; i++)
+            for (int i = 0; i < headers.Length; i++)
             {
                 sheet.WriteStartElement("col", SpreadsheetNs);
                 sheet.WriteAttributeString("min", (i + 1).ToString(CultureInfo.InvariantCulture));
@@ -156,7 +163,7 @@ internal static class ReviewFiles
             sheet.WriteEndElement();
             sheet.WriteStartElement("sheetData", SpreadsheetNs);
             line = 1;
-            WriteExcelRow(sheet, line, Headers);
+            WriteExcelRow(sheet, line, headers);
         }
         try
         {
@@ -164,7 +171,7 @@ internal static class ReviewFiles
             Snapshot.VisitReviewRows(input, view, row =>
             {
                 if (line >= 1048576) NewSheet();
-                WriteExcelRow(sheet!, ++line, Fields(row));
+                WriteExcelRow(sheet!, ++line, WithNotice(Fields(row), notice));
             });
         }
         finally { CloseSheet(); }
@@ -225,7 +232,7 @@ internal static class ReviewFiles
         {
             xml.WriteStartElement("c", SpreadsheetNs);
             xml.WriteAttributeString("r", ((char)('A' + i)).ToString() + line.ToString(CultureInfo.InvariantCulture));
-            if (line > 1 && Headers[i] == Deadband)
+            if (line > 1 && i < Headers.Length && Headers[i] == Deadband)
             {
                 xml.WriteElementString("v", SpreadsheetNs, fields[i]);
                 xml.WriteEndElement();

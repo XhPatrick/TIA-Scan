@@ -37,14 +37,19 @@ internal static partial class Snapshot
         using var cmd = source.CreateCommand();
         cmd.Transaction = tx;
         string? metadataNote = HasMetadata(source, tx, "main") ? ReadHmiNote(source, tx, "main") : null;
+        string? entryName = ReadEntryName(source, tx, "main");
         bool classic = HasClassicInfo(source, tx, "main");
-        string info = classic ? ",c.name_source,c.warning,c.layout_note" : "";
+        bool partial = HasFailures(source, tx, "main");
+        string info = classic ? ",c.name_source,c.warning,c.layout_note" : ",NULL,NULL,NULL";
         string join = classic ? " LEFT JOIN classic_block_info c ON c.block_id=b.id" : "";
+        string failures = partial
+            ? "UNION ALL SELECT plc,db_number,db_name,optimized,0,NULL,reason,NULL FROM scan_failures"
+            : "";
         cmd.CommandText = $"""
             SELECT project_name,project_version,is_subset FROM origin;
             SELECT b.plc,b.db_number,b.db_name,b.optimized,
                    (SELECT count(*) FROM leaves l WHERE l.block_id=b.id){info}
-              FROM blocks b{join} ORDER BY b.plc,b.db_number;
+              FROM blocks b{join} {failures} ORDER BY 1,2;
             """;
         using var reader = cmd.ExecuteReader();
         if (!reader.Read()) throw new InvalidDataException("快照缺少工程来源。");
@@ -52,6 +57,7 @@ internal static partial class Snapshot
         using var json = new Utf8JsonWriter(output, JsonOptions);
         json.WriteStartObject();
         json.WriteString("project_name", reader.GetString(0));
+        if (entryName != null) json.WriteString("entry_name", entryName);
         json.WriteString("project_version", reader.GetString(1));
         json.WriteBoolean("is_subset", reader.GetBoolean(2));
         if (metadataNote != null) json.WriteString("metadata_note", metadataNote);
@@ -66,7 +72,7 @@ internal static partial class Snapshot
             json.WriteBoolean("optimized", reader.GetBoolean(3));
             json.WriteNumber("member_count", reader.GetInt64(4));
             if (classic && !reader.IsDBNull(5)) json.WriteString("name_source", reader.GetString(5));
-            if (classic && !reader.IsDBNull(6)) json.WriteString("unsupported_reason", reader.GetString(6));
+            if (!reader.IsDBNull(6)) json.WriteString("unsupported_reason", reader.GetString(6));
             if (classic && !reader.IsDBNull(7)) json.WriteString("layout_note", reader.GetString(7));
             json.WriteEndObject();
             if (json.BytesPending >= 32768) json.Flush();

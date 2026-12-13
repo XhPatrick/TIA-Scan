@@ -193,17 +193,23 @@ internal static partial class NativeProject
         // The Modbus libraries keep AT overlays and dynamic-only dependencies alongside DB tags.
         private void SelectModbusMembers(ObjectId key, XElement root, ObjectId[] slots, HashSet<int> used, bool zeroFlagHidden)
         {
-            if (root.Elements("Member").Where(m => (string?)m.Attribute("Name") == "Static").ToArray() is not [var section])
-                throw new InvalidDataException("Modbus FB 缺少唯一的静态分区。");
-            var members = section.Elements("Member").ToDictionary(m => Required(m, "ID"));
+            var section = RequiredSection(root, "Static");
+            Dictionary<string, XElement> members = new(StringComparer.Ordinal);
+            foreach (var member in section.Elements("Member"))
+            {
+                string id = Required(member, "ID");
+                if (!members.TryAdd(id, member))
+                    throw new InvalidDataException($"Modbus 静态区存在重复的成员编号 {id}。");
+            }
             bool v21Client = optimizedV21S71500 && Text(index.Read(key), 44, 6) == V21ModbusClient;
+            bool v14 = optimizedS71200V14 && Text(index.Read(key), 44, 6) is V14ModbusClient or V14ModbusServer;
             var hidden = members.Values.Where(m => (string?)m.Attribute("Accessibility") switch
             {
                 null => zeroFlagHidden && (string?)m.Attribute("MFlags") == "0",
                 "Private" => true,
                 "Internal" => (string?)m.Attribute("MFlags") switch
                 {
-                    "4" => false, "20" when V19S71500 || v21Client => false, "0" or "32" => true,
+                    "4" => false, "20" when v14 || V19S71500 || v21Client => false, "0" or "32" => true,
                     _ => throw new NotSupportedException("未知的 Modbus 内部成员可见性。")
                 },
                 _ => throw new NotSupportedException("未知的 Modbus 成员访问属性。")
@@ -216,7 +222,7 @@ internal static partial class NativeProject
                     || !members.TryGetValue(Required(m, "AtMemberID"), out var target) || hidden.Contains(target)))
                 throw new InvalidDataException("Modbus 静态区的成员数、可见性或 AT 目标不符。");
 
-            bool compactSocketNames = optimizedS71200V151 || optimizedV18Family == "S71200.CPU"
+            bool compactSocketNames = v14 || optimizedS71200V151 || optimizedV18Family == "S71200.CPU"
                 || projectVersion == V17.Version && Text(index.Read(cpu), 64, 38) == "S71200.CPU";
 
             foreach (var binding in root.Elements("Externals").Elements("ExternalType").ToArray())
@@ -226,14 +232,18 @@ internal static partial class NativeProject
                 string name = Required(binding, "Name");
                 if (id.Type != Interface)
                     throw new InvalidDataException($"Modbus 外部类型 {name} 的接口槽无效。");
+                if (v14 && binding.Attribute("BlockClass") != null)
+                    throw new InvalidDataException($"V14 Modbus 外部类型 {name} 的类别不符。");
                 var library = index.Read(id);
                 string label = Text(library, 44, 6);
                 bool v21Timer = v21Client && label == "_BIVE:IEC_TIMER/1.0.8/b68d17d6-3fcc-4468-818a-b36d847990bb"
                     && (library[26], library[27]) == (0x21, 0x12) && U32(library, 76) == 0
                     && ObjectVector(library, 152).Contains(key);
+                bool g2Timer = optimizedG2V20 && label == "_BIVE:IEC_TIMER/1.0.8/b68d17d6-3fcc-4468-818a-b36d847990bb";
+                if (g2Timer) CheckRegisteredType(key, id, library);
                 if (One(Relations(library, 72), 0x1200c).Type != 0x221608 || TypeName(label) != name
                     || !(V19S71500 && label == V19IecTimer)
-                        && !v21Timer && !Relations(library, 76).Contains((0x222610u, key)) && !V16TimerHasUse(library, label, key))
+                        && !v21Timer && !g2Timer && !Relations(library, 76).Contains((0x222610u, key)) && !V16TimerHasUse(library, label, key))
                     throw new InvalidDataException($"Modbus 外部类型 {name} 的库归属或反向引用不符。");
                 bool visible = false;
                 var usages = binding.Elements("Usage").ToArray();
@@ -247,7 +257,7 @@ internal static partial class NativeProject
                         throw new InvalidDataException($"Modbus 类型 {name} 的用途与成员不符。");
                     if (name == "IEC_TIMER" && !hidden.Contains(member))
                     {
-                        if ((string?)binding.Attribute("BlockClass") != "UDT" || (string?)member.Attribute("Type") != "TON_TIME"
+                        if (!v14 && (string?)binding.Attribute("BlockClass") != "UDT" || (string?)member.Attribute("Type") != "TON_TIME"
                             || Required(member, "RID") != "0x0200001F")
                             throw new InvalidDataException($"Modbus 定时器 {Required(member, "Name")} 的类型不符。");
                         member.SetAttributeValue("Type", name);
@@ -260,10 +270,19 @@ internal static partial class NativeProject
                     binding.Remove();
                     continue;
                 }
+                if (v14)
+                {
+                    string kind = name is "IEC_TIMER" or "TDiag_Status" ? "UDT" : "FB";
+                    if (name != "IEC_TIMER" && !IsV17ConnectionChild(label, name, kind))
+                        throw new InvalidDataException($"V14 Modbus 通信类型 {name} 的版本不符。");
+                    binding.SetAttributeValue("BlockClass", kind);
+                }
                 string version = name switch
                 {
-                    "IEC_TIMER" when v21Timer => "1.0.8",
-                    _ when v21Client && V21StandardLibraries.ContainsKey(label) && CommunicationVersions.ContainsKey(name) => CommunicationVersions[name],
+                    "IEC_TIMER" when v14 => "1.0.5",
+                    "IEC_TIMER" when v21Timer || g2Timer => "1.0.8",
+                    "MB_DataArea" when optimizedG2V20 && label == G2MbDataArea => "1.0.4",
+                    _ when (v21Client || optimizedG2V20) && V21StandardLibraries.ContainsKey(label) && CommunicationVersions.ContainsKey(name) => CommunicationVersions[name],
                     "T_CON" when compactSocketNames && label == "_BIVE:T_CON/4.0.3/882fcf07-3dde-4b7d-b067-5b5dc9898641" => "4.0.3",
                     "T_SEND" when compactSocketNames && label == "_BIVE:T_SEND/4.0.1/54124aa6-3b0b-4635-a073-60379296182c" => "4.0.1",
                     "T_RCV" when compactSocketNames && label == "_BIVE:T_RCV/4.0.1/1d235d5b-5a99-4c32-bbb2-c1351e731786" => "4.0.1",

@@ -10,7 +10,7 @@ internal static partial class Snapshot
         if (view == null) return Included;
         var request = JsonSerializer.Deserialize(File.ReadAllText(view), CommandJson.Default.ReviewRequest)
             ?? throw new InvalidDataException("缺少导出视图。");
-        return ReviewWhere(db, request, ReviewBlockScope(db, request), schema);
+        return ReviewWhere(db, request, ReviewBlockScope(db, request), out _, schema);
     }
 
     internal static void VisitReviewRows(string input, string? view, Action<SqliteDataReader> write)
@@ -65,6 +65,7 @@ internal static partial class Snapshot
                 INSERT INTO main.review_profile SELECT * FROM src.review_profile;
                 """);
             CopyMetadata(db, tx);
+            if (view == null) CopyFailures(db, tx);
             Execute(db, tx, Indexes + ReviewOrderIndex);
             tx.Commit();
         });

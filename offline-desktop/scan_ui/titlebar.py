@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePol
 from .branding import AboutDialog, PRODUCT, VERSION
 from .graphics import icon
 from .i18n import LANGUAGES, LanguageMenu, language, tr
+from .theme import SegmentedTabs
 
 
 class CaptionLanguageMenu(LanguageMenu):
@@ -55,6 +56,11 @@ class TitleBar(QFrame):
         layout.addWidget(self.file, 1)
         self.set_project("")
 
+        self.pages = SegmentedTabs("工程扫描", "在线测试")
+        self.pages.setObjectName("workspaceTabs")
+        layout.addWidget(self.pages)
+        layout.addSpacing(8)
+
         self.locale = QPushButton()
         self.locale.setObjectName("locale")
         self.locale.setIcon(icon("globe", "#617086"))
@@ -97,6 +103,7 @@ class TitleBar(QFrame):
         dialog.deleteLater()
 
     def retranslate(self):
+        self.pages.setAccessibleName(tr("工作页面"))
         self.brand.setAccessibleName(tr("关于 Mingcedar Scan"))
         self.brand.setToolTip(tr("关于 Mingcedar Scan"))
         self.locale.setText(LANGUAGES[language.code] + "  ▾")

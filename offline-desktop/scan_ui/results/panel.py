@@ -3,7 +3,7 @@ from html import escape
 from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QStackedWidget,
+    QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QSizePolicy, QStackedWidget,
     QVBoxLayout, QWidget,
 )
 
@@ -83,22 +83,9 @@ class ResultsPanel(QFrame):
         self.query.setObjectName("pointSearch")
         self.query.setClearButtonEnabled(True)
         self.query.addAction(icon("search"), QLineEdit.ActionPosition.LeadingPosition)
-        search_box = QWidget()
-        search_box.setMaximumWidth(491)
-        search_layout = QGridLayout(search_box)
-        search_layout.setContentsMargins(0, 0, 0, 0)
-        search_layout.addWidget(self.query, 0, 0)
-        self.hint = hint = QLabel("Ctrl F")
-        hint.setObjectName("shortcutHint")
-        hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        overlay = QHBoxLayout()
-        overlay.setContentsMargins(0, 0, 9, 0)
-        overlay.addStretch()
-        overlay.addWidget(hint, alignment=Qt.AlignmentFlag.AlignVCenter)
-        search_layout.addLayout(overlay, 0, 0)
-        self.query.textChanged.connect(lambda text: hint.setVisible(not text))
-        toolbar.addWidget(search_box, 4)
-        toolbar.addStretch(1)
+        self.query.setMaximumWidth(491)
+        toolbar.addWidget(self.query, 1)
+        toolbar.addStretch()
         self.rules = button("规则", "flat", "rules")
         self.filters = button("筛选", "flat", "filter")
         self.filters.setCheckable(True)
@@ -121,12 +108,20 @@ class ResultsPanel(QFrame):
         self.empty = QFrame()
         self.empty.setObjectName("emptyResults")
         empty_layout = QVBoxLayout(self.empty)
-        empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         empty_layout.setSpacing(10)
         empty_layout.addWidget(EmptyTagsIcon(), alignment=Qt.AlignmentFlag.AlignHCenter)
         self.empty_message = QLabel()
         self.empty_message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_layout.addWidget(self.empty_message)
+        self.empty_reason = QLabel()
+        self.empty_reason.setProperty("role", "caption")
+        self.empty_reason.setTextFormat(Qt.TextFormat.PlainText)
+        self.empty_reason.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.empty_reason.setWordWrap(True)
+        self.empty_reason.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_reason.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        empty_layout.addWidget(self.empty_reason)
         self.content = QStackedWidget()
         self.content.addWidget(self.empty)
         self.content.addWidget(self.table)
@@ -147,19 +142,29 @@ class ResultsPanel(QFrame):
         layout.addLayout(footer)
         self.page, self.only_checked, self.conditions = None, False, {}
         self.block = None
+        self.empty_scope = None
         language.changed.connect(self._retranslate)
         self._retranslate()
 
     def _welcome(self):
         page = QWidget()
         page.setObjectName("openActions")
-        actions = QHBoxLayout(page)
+        layout = QVBoxLayout(page)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.setSpacing(10)
+        actions = QHBoxLayout()
         actions.setAlignment(Qt.AlignmentFlag.AlignCenter)
         actions.setSpacing(10)
         self.open_project = OpenProjectButton(primary=True)
         self.open_result = button("加载结果", "neutral", "file")
         actions.addWidget(self.open_project)
         actions.addWidget(self.open_result)
+        layout.addLayout(actions)
+        self.drop_hint = QLabel()
+        self.drop_hint.setProperty("role", "caption")
+        self.drop_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.drop_hint.setWordWrap(True)
+        layout.addWidget(self.drop_hint)
         return page
 
     def show_activity(self, stage, path):
@@ -173,9 +178,28 @@ class ResultsPanel(QFrame):
         self.filter_panel.setVisible(visible)
         self.filters.setChecked(visible)
 
-    def set_block(self, block):
+    def set_block(self, block, empty_scope):
         self.block = block
+        self.empty_scope = empty_scope
         self._breadcrumb()
+        self._show_empty()
+
+    def _show_empty(self):
+        if self.page is None or self.page["total"]:
+            return
+        reason = self.block.get("unsupported_reason") if self.block else ""
+        if reason:
+            message = "此块未通过核验"
+        elif self.block and not self.block["member_count"]:
+            message = "此块没有点位"
+        elif self.empty_scope:
+            message, hint = self.empty_scope
+            reason = tr(hint)
+        else:
+            message = "没有符合条件的已选点位" if self.only_checked else "没有匹配的点位"
+        self.empty_message.setText(tr(message))
+        self.empty_reason.setText(reason or "")
+        self.empty_reason.setVisible(bool(reason))
 
     def _breadcrumb(self):
         count = self.page["total"] if self.page is not None else None
@@ -192,7 +216,7 @@ class ResultsPanel(QFrame):
         elif count is not None:
             label = tr("筛选结果") if self.only_checked or self.conditions or self.query.text().strip() else tr("全部点位")
             title = f'<b style="color:#263347;font-size:17px">{label}</b>'
-        if count is not None:
+        if count is not None and not self.empty_scope and not (self.block and self.block.get("unsupported_reason")):
             if title:
                 title += " &nbsp;·&nbsp; "
             title += tr("{count} 个点位", count=f"{count:,}")
@@ -203,15 +227,15 @@ class ResultsPanel(QFrame):
     def set_query(self, text):
         with QSignalBlocker(self.query):
             self.query.setText(text)
-        self.hint.setVisible(not text)
 
     def _retranslate(self):
-        self.query.setPlaceholderText(tr("搜索点位"))
+        self.query.setPlaceholderText(tr("搜索点位") + "  (Ctrl+F)")
         self.query.setAccessibleName(tr("搜索符号、PLC、DB 编号、地址或偏移"))
         self.query.setToolTip(tr("支持符号、PLC、DB 编号、地址和偏移，% 匹配任意字符。"))
         self.count.setAccessibleName(tr("点位统计"))
         self.table.setAccessibleName(tr("DB 点位表"))
         self.selected_only.setText(tr("只看已选"))
+        self.drop_hint.setText(tr("也可拖入工程文件或文件夹"))
         self.welcome.setAccessibleDescription(tr("将工程文件或文件夹拖到此处，即可查看 DB 和点位。"))
         self.model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, self.model.columnCount() - 1)
         self._breadcrumb()
@@ -232,5 +256,5 @@ class ResultsPanel(QFrame):
         if self.screens.currentWidget() is not self.busy_page:
             self.screens.setCurrentWidget(self.results)
         self.content.setCurrentWidget(self.table if page["total"] else self.empty)
-        self.empty_message.setText(tr("没有符合条件的已选点位") if only_checked else tr("没有匹配的点位"))
+        self._show_empty()
         self.table.set_header_state(page["matched_checked"], page["total"])

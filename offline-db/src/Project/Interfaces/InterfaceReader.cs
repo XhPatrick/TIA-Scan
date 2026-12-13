@@ -66,7 +66,11 @@ internal static partial class NativeProject
                 && (slots.Length == 0 || slots.Length == 1 && slots[0] == default)
                 && (projectVersion, Text(index.Read(cpu), 64, 38)) is
                     ((V15.Version, "S71200.CPU") or (V16.Version, "S7300.CPU"));
-            var root = Payload(bytes, true, standardShortGlobal);
+            bool safetyGlobal = optimizedS71200V20 && block is { Type: Db } global && template == null
+                && slots.Length == 0 && Text(index.Read(global), 84, 41) == "DB.Safety";
+            var root = Payload(bytes, true, standardShortGlobal || safetyGlobal);
+            if (safetyGlobal && root is { HasElements: false })
+                CheckEmptySafetyDb(block!.Value, key);
             var instance = ReadInstance(key, block, template, slots, root);
             if (instance != null)
                 root = instance;
@@ -75,6 +79,8 @@ internal static partial class NativeProject
                 if (template != null)
                     throw new NotSupportedException($"实例 DB 接口 {key} 含尚未核验的自有声明。");
                 ReadDeclaration(key, bytes, owners, slots, root!, compactSystemFb);
+                if (projectVersion == V16.Version && !optimized && block is { Type: Db } standardDb && slots.Length == 0)
+                    CheckV16ScalarAddresses(standardDb, root!);
             }
             if (optimized && block is { Type: Db } dataBlock && projectVersion is (V18.Version or V19.Version or V20.Version or V21.Version)
                 && Text(index.Read(cpu), 64, 38) is ("S71200.CPU" or "S71500.CPU"))

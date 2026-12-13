@@ -55,9 +55,37 @@ internal static partial class Snapshot
         return (long)cmd.ExecuteScalar()! != 0;
     }
 
+    // Keep the two names for review and export, without saving a local path or reusable confirmation.
+    private static void StoreEntryName(SqliteConnection db, SqliteTransaction tx, string name)
+    {
+        Execute(db, tx, "CREATE TABLE source_difference(entry_name TEXT NOT NULL)");
+        using var save = Prepare(db, tx, "INSERT INTO source_difference VALUES($name)", "$name");
+        Bind(save, name);
+        save.ExecuteNonQuery();
+    }
+
+    private static string? ReadEntryName(SqliteConnection db, SqliteTransaction tx, string schema)
+    {
+        using var cmd = Prepare(db, tx, $"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name='source_difference'");
+        if (cmd.ExecuteScalar() == null) return null;
+        cmd.CommandText = $"SELECT entry_name FROM {schema}.source_difference";
+        return (string?)cmd.ExecuteScalar();
+    }
+
+    internal static string? SourceNotice(string path)
+    {
+        using var db = OpenSnapshot(path, projectOperands: false);
+        using var tx = db.BeginTransaction(deferred: true);
+        var name = ReadEntryName(db, tx, "main");
+        if (name == null) return null;
+        using var cmd = Prepare(db, tx, "SELECT project_name FROM origin");
+        return $"入口名「{name}」与库内名「{cmd.ExecuteScalar()}」不同，已按库内数据读取。";
+    }
+
     // Both export paths retain the source leaf ids. Copy only metadata whose member is present.
     private static void CopyMetadata(SqliteConnection db, SqliteTransaction tx)
     {
+        if (ReadEntryName(db, tx, "src") is { } entryName) StoreEntryName(db, tx, entryName);
         CopyClassicInfo(db, tx);
         if (!HasMetadata(db, tx, "src")) return;
         string? note = ReadHmiNote(db, tx, "src");
@@ -153,9 +181,10 @@ internal static partial class Snapshot
                     INSERT OR IGNORE INTO main.db_operand_policy_v1 VALUES({OperandPolicy});
                     """;
                 cmd.ExecuteNonQuery();
-                cmd.CommandText = """
+                string failures = HasFailures(db, null, "main") ? "(SELECT count(*) FROM scan_failures)" : "0";
+                cmd.CommandText = $"""
                     SELECT project_name,project_version,is_subset,(SELECT count(*) FROM blocks WHERE db_number<>0),
-                           (SELECT count(*) FROM leaves),(SELECT count(*) FROM blocks WHERE db_number=0) FROM origin
+                           (SELECT count(*) FROM leaves),(SELECT count(*) FROM blocks WHERE db_number=0),{failures} FROM origin
                     """;
                 using var row = cmd.ExecuteReader();
                 if (!row.Read()) throw new InvalidDataException("快照缺少工程来源。");
@@ -163,6 +192,7 @@ internal static partial class Snapshot
                     row.GetString(1) == ClassicReader.Version ? "整个工程" : "整个工程的 DB 范围";
                 string tables = row.GetInt64(5) == 0 ? "" : $"，{row.GetInt64(5)} 个全局符号表";
                 summary = $"{row.GetString(0)}（{row.GetString(1)}），{scope}，{row.GetInt64(3)} 个 DB{tables}，{row.GetInt64(4)} 个成员";
+                if (row.GetInt64(6) != 0) summary += $"，{row.GetInt64(6)} 个 DB 未通过核验";
             }
             File.Move(tmp, target);
             Console.Error.WriteLine($"已保存 {target}，{summary}。");

@@ -79,8 +79,7 @@ class ScopeDialog(QDialog):
         blocks = catalog["blocks"]
         missing = sum(bool(block.get("unsupported_reason")) for block in blocks)
         if missing:
-            notice = QLabel(tr("{count} 个块未通过核验，可在项目树查看原因" if catalog.get("project_version") == "STEP 7 Classic"
-                               else "{count} 个工艺 DB 暂不可读", count=missing))
+            notice = QLabel(tr("{count} 个块未通过核验，可在项目树查看原因", count=missing))
             notice.setProperty("role", "caption")
             layout.addWidget(notice)
         layout.addWidget(self.tree, 1)

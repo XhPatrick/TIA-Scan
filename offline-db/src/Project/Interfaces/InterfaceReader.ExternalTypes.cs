@@ -27,6 +27,31 @@ internal static partial class NativeProject
                 string label = Text(referenced, 44, 6);
                 var referencedOwners = Relations(referenced, 72);
                 bool system = One(referencedOwners, 0x1200c).Type == 0x221608;
+                if (optimizedS71200V14 && !system && external.Attribute("BlockClass") == null
+                    && external.Elements("Usage").Any(u => (string?)u.Attribute("Section") == "InOut")
+                    && referencedOwners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221003))
+                {
+                    var udt = index.Read(One(referencedOwners, UsedByBlock));
+                    var links = Relations(udt, 124);
+                    if (Text(udt, 80, 41) == "UDT" && TypeName(label) == name
+                        && One(links, CurrentInterface) == target && One(links, Target) == cpu
+                        && Relations(referenced, 76).Contains((0x222610u, key)))
+                        external.SetAttributeValue("InOutUdtNumber", U32(Segment(udt, 104), 33));
+                }
+                bool v20Serial = v20SerialDeclarations.Contains(key);
+                if (v20Serial)
+                    BindV20SerialType(key, target, referenced, label, external, system);
+                else if (p2pDefinitions.Contains(key))
+                    BindV14P2pType(key, target, referenced, label, external, system);
+                else if (optimizedS71200V14 && system && currentSystem is ("USS_DRV" or "USS_Drive_Control_FB_631_S71200" or "P2P_USS_BASE"))
+                    BindV14UssType(key, currentSystem, external, target, referenced);
+                if (system && (name == "TO_PositioningAxis" || SmcV6.ContainsKey(label))
+                    && BindMotionExternal(key, target, referenced, root, external, name, label))
+                {
+                    if (!used.Add(slot) || !externals.TryAdd(slot, external))
+                        throw new InvalidDataException($"接口 {key} 多次声明同一运动类型分片。");
+                    continue;
+                }
                 bool publishedFb = optimizedS71200V17 && !system && (string?)external.Attribute("BlockClass") == "FB"
                     && label.StartsWith($"xBIVE:{name}/", StringComparison.Ordinal);
                 string nativeName = publishedFb ? name : TypeName(label);
@@ -51,7 +76,8 @@ internal static partial class NativeProject
                 {
                     if (!system || name != "MB_BASE" || currentSystem == "MB_BASE"
                         || label != "_BIVE:MB_BASE/1.0.2/fc16b4a1-9ce3-4342-ba14-056d6cfa9606"
-                        || Required(external, "BlockClass") != "FB" || !Relations(referenced, 76).Contains((0x222610u, key)))
+                        || (string?)external.Attribute("BlockClass") != (optimizedS71200V14 ? null : "FB")
+                        || !Relations(referenced, 76).Contains((0x222610u, key)))
                         throw new InvalidDataException($"串行 Modbus 接口 {key} 的基类绑定与库登记不符。");
                     systemTypes[target] = name;
                     external.SetAttributeValue("ModbusOperand", "0x0204043B");
@@ -78,7 +104,8 @@ internal static partial class NativeProject
                 if (v19Edge) systemTypes[target] = nativeName;
                 bool standardV21Edge = standardV21S71500 && system && name == "R_TRIG" && label == V21EdgeTrigger
                     && (string?)external.Attribute("BlockClass") == "FB";
-                bool nestedEdge = system && (optimizedEt200V18 && (string?)external.Attribute("BlockClass") == "FB"
+                bool nestedEdge = system && ((optimizedEt200V18 || optimizedEt200V16 || optimizedS71500V18 && name == "F_TRIG"
+                        || s71500V16 && optimized) && (string?)external.Attribute("BlockClass") == "FB"
                     || s71500V17 && name == "R_TRIG" && (string?)external.Attribute("BlockClass") == "FB"
                         && (int?)external.Parent?.Attribute("MultiFBsVolatileSize") > 0
                     || optimizedS71500V14 && name == "R_TRIG" && (string?)external.Attribute("IsMultiFB") == "1")
@@ -91,7 +118,11 @@ internal static partial class NativeProject
                         && (name, label) == ("F_TRIG", "_BIVE:F_TRIG_1200/1.0.4/46299997-2808-49e3-8cef-766e6677a0d8"))
                     && (string?)external.Attribute("BlockClass") == "FB")
                     nestedEdge = true;
-                nestedEdge |= standardV21Edge;
+                bool optimizedV20FTrig = projectVersion == V20.Version && optimized && system && name == "F_TRIG"
+                    && (string?)external.Attribute("BlockClass") == "FB" && (Text(index.Read(cpu), 64, 38), label) is
+                        (("S71500.CPU", "_BIVE:F_TRIG_1500/1.0.5/46299997-2808-49e3-8cef-766e6677a0d8")
+                        or ("S71200.CPU", "_BIVE:F_TRIG_1200/1.0.5/46299997-2808-49e3-8cef-766e6677a0d8"));
+                nestedEdge |= standardV21Edge || optimizedV20FTrig;
                 if (nestedEdge)
                 {
                     var owner = One(owners, UsedByBlock);
@@ -171,7 +202,8 @@ internal static partial class NativeProject
                     && Relations(referenced, 76).Contains((0x222610u, key)))
                     && TryBindLibraryAlias(external, label, target, name);
                 bool v19Communication = system && IsV19Communication(name, blockClass, label);
-                if (system && IsV16SocketType(name, blockClass, label) && Relations(referenced, 76).Contains((0x222610u, key)))
+                bool s71200Socket = system && BindS71200Socket(key, target, referenced, currentSystem, name, blockClass, label);
+                if (s71200Socket || system && IsV16SocketType(name, blockClass, label) && Relations(referenced, 76).Contains((0x222610u, key)))
                 {
                     name = nativeName;
                     external.SetAttributeValue("Name", name);
@@ -184,7 +216,8 @@ internal static partial class NativeProject
                 }
                 if (system && ((optimizedS71500V18 || s71500V17 && optimized && (currentSystem == "TSEND_C" || name is "TRCV" or "TSEND_C"))
                         && V18Communication.TryGetValue(label, out var registered) && registered == (name, blockClass)
-                    || optimizedS71200V17 && currentSystem is ("TSEND_C" or "TRCV_C") && IsV17ConnectionChild(label, name, blockClass))
+                    || (optimizedS71200V17 && currentSystem is ("TSEND_C" or "TRCV_C")
+                        || optimizedS71200V16 && currentSystem == "TRCV_C") && IsV17ConnectionChild(label, name, blockClass))
                     && Relations(referenced, 76).Contains((0x222610u, key)))
                 {
                     systemTypes[target] = name;
@@ -238,17 +271,17 @@ internal static partial class NativeProject
                     name = recordBlock;
                     external.SetAttributeValue("Name", name);
                 }
-                bool v14IpParameter = optimizedS71200V14 && currentSystem == "TCON_IP_v4" && name == "IP_V4" && blockClass == null;
-                if (system && (blockClass == "UDT" || v14IpParameter)
+                bool v14IpParameter = optimizedS71200V14 && blockClass == null && IsV14ConnectionType(currentSystem, name, label);
+                if (system && (v14IpParameter || blockClass == "UDT"
                     && (name, label) is
                         (("TCON_IP_v4", ConnectionIpV4)
                         or ("IP_V4", "_BIVE:IP_V4/1.0.4/f15b07cd-322f-410d-b967-3a660fa81f60"))
-                    && (v14IpParameter || s71500V16 || projectVersion == V19.Version && V19S71500
+                    && (s71500V16 || projectVersion == V19.Version && V19S71500
                         || projectVersion == V15.Version && optimized && currentSystem == "TCON_IP_v4" && name == "IP_V4"
-                        || optimizedS71200V151
+                        || optimizedS71200V151 || optimizedS71200V16 && currentSystem == "TCON_IP_v4" && name == "IP_V4"
                         || (projectVersion, optimized, Text(index.Read(cpu), 64, 38)) is
                         ((V18.Version, _, "S71200.CPU") or (V17.Version, true, "S71200.CPU")
-                        or (V17.Version or V18.Version, true, "S71500.CPU"))))
+                        or (V17.Version or V18.Version, true, "S71500.CPU")))))
                 {
                     if (projectVersion != V19.Version && !Relations(referenced, 76).Contains((0x222610u, key)))
                         throw new InvalidDataException($"通信类型 {name} 的库声明未指回引用接口 {key}。");
@@ -263,18 +296,49 @@ internal static partial class NativeProject
                     && Text(index.Read(cpu), 64, 38) == "S71500.CPU" && (long?)root.Element("Offsets")?.Attribute("stdSize") > 0
                     && (int?)external.Parent?.Attribute("MultiFBCount") > 0 && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221001);
                 bool checkedUserFb = !system && (projectVersion == V19.Version || standardV21S71500 || volatileV20Fb || standardV20Fb) && blockClass == "FB";
-                if (extendedInterface && system && !standardLibrary && !diagnostic && !safetyAlias)
+                bool numberedFb = OptimizedNumberedFb || optimizedS71500V151
+                    && (string?)root.Element("Offsets")?.Attribute("Flags") == "0x497"
+                    && (int?)external.Parent?.Attribute("MultiFBCount") > 0;
+                // The verified V20 edge binding must retain the CPU-specific FB name for operand checks.
+                if (extendedInterface && system && !standardLibrary && !diagnostic && !safetyAlias && !optimizedV20FTrig && !s71200Socket && !v20Serial)
                 {
+                    if (optimizedG2V20 && name is ("TCON_IP_v4" or "DTL"))
+                        CheckRegisteredType(key, target, referenced);
+                    if (projectVersion == V20.Version && optimized && name == "IEC_TIMER" && blockClass == "UDT"
+                        && (referenced[26], referenced[27]) == (9, 4) && Text(index.Read(cpu), 64, 38) == "S71200.CPU"
+                        && label == "_BIVE:IEC_TIMER/1.0.8/b68d17d6-3fcc-4468-818a-b36d847990bb")
+                    {
+                        CheckRegisteredType(key, target, referenced);
+                        external.SetAttributeValue("V20PulseTimer", true);
+                    }
                     string version = name switch
                     {
                         "IEC_TIMER" => "1.0.8",
                         "IEC_COUNTER" => "1.0.2",
+                        "IEC_DCOUNTER" when projectVersion == V20.Version && optimized && label == V20Dcounter
+                            && blockClass == "UDT" && Text(index.Read(cpu), 64, 38) == "S71500.CPU"
+                            && Relations(referenced, 76).Contains((0x222610u, key)) => "1.0.2",
                         "R_TRIG" when edge || standardV21Edge => "1.0.4",
-                        "DTL" => "1.0.3",
+                        "DTL" when !optimizedG2V20 || blockClass == "UDT"
+                            && label == "_BIVE:DTL/1.0.3/e1abdd20-c0b2-41a8-b93b-3eb5dce20d6b" => "1.0.3",
+                        _ when projectVersion == V20.Version && graph && GraphTypeIds.ContainsKey(name)
+                            && name.EndsWith("_V2", StringComparison.Ordinal) => "1.0.1",
+                        "TCON_IP_v4" when optimizedG2V20 && blockClass == "UDT" && label == V20Connection => "1.0.10",
                         "TCON_IP_v4" when optimizedV21 => "1.0.10",
                         "TADDR_Param" when optimizedV21 => "1.0.4",
+                        "IP_V4" when v20S71200Connection && currentSystem == "TCON_IP_v4" && blockClass == "UDT"
+                            && label == "_BIVE:IP_V4/1.0.5/f15b07cd-322f-410d-b967-3a660fa81f60"
+                            && Relations(referenced, 76).Contains((0x222610u, key)) => "1.0.5",
                         "IP_V4" when optimizedV21 => "1.0.5",
                         "GET_IM_DATA" when getImAlias && Relations(referenced, 76).Contains((0x222610u, key)) => "1.3.7",
+                        "MB_DataArea" when optimizedG2V20 && currentSystem == "MBSERVER" && blockClass == "UDT"
+                            && label == G2MbDataArea && Relations(referenced, 76).Contains((0x222610u, key)) => "1.0.4",
+                        _ when optimizedS71200V20 && currentSystem is ("TSEND_C" or "TRCV_C") && blockClass == "FB"
+                            && V20SocketVersion(name, label) is { } socketVersion && Relations(referenced, 76).Contains((0x222610u, key))
+                            => socketVersion,
+                        _ when v20S71200Connection && communication && IsCommunicationInterface(label)
+                            && V21StandardLibraries.ContainsKey(label) && Relations(referenced, 76).Contains((0x222610u, key))
+                            => CommunicationVersions[nativeName],
                         "IM0_Data" or "IM0_Version" when optimizedV21 && Relations(referenced, 76).Contains((0x222610u, key)) => "1.0.2",
                         _ when optimizedV21 && (communication || name is "TRCV_C" or "TSEND_C")
                             && IsCommunicationInterface(label) && Relations(referenced, 76).Contains((0x222610u, key))
@@ -286,7 +350,7 @@ internal static partial class NativeProject
                         throw new NotSupportedException($"尚未核验系统类型 {name} 的此版本或标准布局。");
                     systemTypes[target] = standardV21Edge ? nativeName : name;
                 }
-                else if (standardV14MultiFb || checkedUserFb || !system && optimized && (extendedInterface || optimizedEt200V18 || s71500V17 || optimizedS71200V17)
+                else if (standardV14MultiFb || checkedUserFb || !system && (extendedInterface && optimized || numberedFb)
                     && blockClass == "FB")
                 {
                     var fbOwner = One(referencedOwners, publishedFb ? 0x22260du : UsedByBlock);
@@ -298,7 +362,7 @@ internal static partial class NativeProject
                         CheckPublishedFb(key, target, referenced, referencedOwners, fbOwner);
                     else if (One(fbLinks, CurrentInterface) != target)
                         throw new InvalidDataException($"嵌套 FB {name} 的当前接口与声明不一致。");
-                    if (standardV14MultiFb || checkedUserFb || optimizedEt200V18 || s71500V17 || optimizedS71200V17)
+                    if (standardV14MultiFb || checkedUserFb || numberedFb)
                     {
                         if (One(fbLinks, Target) != cpu || (!publishedFb && Text(fb, 72, 30) != name) || Text(fb, 72, 40) != "FB"
                             || !checkedUserFb && !Relations(referenced, 76).Contains((0x222610u, key)))
@@ -307,20 +371,23 @@ internal static partial class NativeProject
                     }
                     nestedFbs.Add(target);
                 }
-                // V14's FB external records the library slot and Usage but omits BlockClass.
-                bool earlyNestedIec = system && (projectVersion, (string?)external.Attribute("BlockClass")) is
+                // Some optimized FBs retain the IEC_TIMER slot and Usage without BlockClass.
+                bool earlyNestedIec = system && ((projectVersion, blockClass) is
                         ((V14.Version or V19.Version, null) or (V15.Version or V15_1.Version or V16.Version or V17.Version or V18.Version or V19.Version, "UDT"))
+                        || blockClass == null && (s71500V16 && optimized && label == V16IecTimer
+                            || optimizedV18Family == "S71200.CPU" && label == V19IecTimer))
                     && owners.Any(r => r.Kind == UsedByBlock &&
                         (projectVersion, r.Id.Type, optimized, Text(index.Read(cpu), 64, 38), name) is
-                            ((V14.Version, 0x221001, true, "S71200.CPU", "IEC_TIMER")
+                            ((V14.Version, 0x221001, true, "S71200.CPU", "IEC_TIMER" or "IEC_COUNTER")
                             or (V14.Version, 0x221001, _, "S71500.CPU", "IEC_TIMER")
                             or (V14.Version, 0x221001, true, "S71500.CPU", "IEC_COUNTER")
                             or (V15.Version, 0x221001, _, "S71200.CPU", "IEC_TIMER")
                             or (V15_1.Version, 0x221001, true, "S71200.CPU", "IEC_TIMER")
                             or (V15_1.Version, 0x221001, true, "S71500.CPU", "IEC_TIMER" or "IEC_COUNTER")
                             or (V16.Version, 0x221001, _, "S71500.CPU", "IEC_TIMER")
+                            or (V16.Version, 0x221001, true, "ET200SP.CPU", "IEC_TIMER")
                             or (V16.Version, 0x221001, true, "S71500.CPU", "IEC_COUNTER")
-                            or (V17.Version, 0x221001, true, "S71200.CPU", "IEC_TIMER")
+                            or (V16.Version or V17.Version, 0x221001, true, "S71200.CPU", "IEC_TIMER")
                             or (V17.Version, 0x221001, true, "S71500.CPU", "IEC_TIMER" or "IEC_COUNTER")
                             or (V18.Version, 0x221001, true, "S71200.CPU", "IEC_TIMER" or "IEC_COUNTER")
                             or (V18.Version, 0x221001, _, "S71500.CPU", "IEC_TIMER")
@@ -342,7 +409,15 @@ internal static partial class NativeProject
                         throw new InvalidDataException($"IEC 类型 {name} 与当前 PLC 的接口引用不符。");
                     systemTypes[target] = name;
                 }
-                bool clientTimer = modbusClient && name == "IEC_TIMER";
+                if (system && optimizedS71200V14 && blockClass == null && name == "IEC_TIMER"
+                    && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == Db))
+                {
+                    if (!Relations(referenced, 76).Contains((0x222610u, key)))
+                        throw new InvalidDataException($"IEC_TIMER 未指回全局 DB 接口 {key}。");
+                    systemTypes[target] = name;
+                    earlyNestedIec = true;
+                }
+                bool clientTimer = (modbusClient || p2pDefinitions.Contains(key)) && name == "IEC_TIMER";
                 XElement child;
                 if (safetyAlias && blockClass == "FB")
                     child = VisibleSafetyInterface(target, referenced, true);
@@ -354,7 +429,8 @@ internal static partial class NativeProject
                     systemTypes[target] = name;
                 }
                 else
-                    child = earlyNestedIec || clientTimer && !optimizedV21 ? ReadEarlyIec(target, label) : Load(target, compactSystemFb: nestedTon || libraryAlias);
+                    child = earlyNestedIec || clientTimer && !optimizedV21 && !optimizedG2V20
+                        ? ReadEarlyIec(target, label) : Load(target, compactSystemFb: nestedTon || libraryAlias);
                 if ((standardV14MultiFb || checkedUserFb) && (One(referencedOwners, Target) != cpu
                     || (string?)child.Element("Offsets")?.Attribute("CRC") != Required(external, "OffsetCRC")))
                     throw new InvalidDataException($"嵌套 FB {name} 与标准实例编译布局不符。");
@@ -384,6 +460,10 @@ internal static partial class NativeProject
                     child.SetAttributeValue("VerifiedVolatileFb", true);
                     child.SetAttributeValue("SymbolicStorage", true);
                 }
+                if (extendedInterface && system && name == "IEC_DCOUNTER")
+                    CheckCounterFields(child, "DInt");
+                if (v20S71200Connection && system && name == "IP_V4")
+                    CheckV20Address(child);
                 if (extendedInterface && system && name == "IEC_TIMER")
                 {
                     child = TimerInterface(child);

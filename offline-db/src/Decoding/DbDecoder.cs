@@ -145,7 +145,7 @@ public static partial class DbDecoder
             string name = quoted ? type[1..^1] : type;
             if (!quoted && name == "Struct")
             {
-                if (!member.Elements("Member").Any())
+                if (!member.Elements("Member").Any() && (bool?)member.Attribute("VerifiedEmptyStruct") != true)
                     throw new InvalidDataException($"Missing inline members of {Required(member, "Name")}.");
                 return Aggregate(name, member, context, symbolicStorage: symbolicStorage);
             }
@@ -153,13 +153,12 @@ public static partial class DbDecoder
             if (!quoted && block.Optimized && block.ProjectVersion is V19.Version or V21.Version
                 && (bool?)member.Attribute("SystemAlarmInstance") == true)
                 scalar = new("Program_Alarm", null, null, false);
-            if (!quoted && block.ProjectVersion == V21.Version && block.Optimized)
-            {
-                if ((bool?)member.Attribute("OptimizedHardwareId") == true)
-                    scalar = new(name, 16, null, false);
-                else if ((bool?)member.Attribute("DiagnosticIdentifier") == true)
-                    scalar = new(name, null, null, false);
-            }
+            if (!quoted && block.Optimized && block.ProjectVersion is (V14.Version or V15.Version or V16.Version or V20.Version or V21.Version)
+                && (bool?)member.Attribute("OptimizedHardwareId") == true)
+                scalar = new(name, 16, null, false);
+            else if (!quoted && block.Optimized && block.ProjectVersion == V21.Version
+                && (bool?)member.Attribute("DiagnosticIdentifier") == true)
+                scalar = new(name, null, null, false);
             if (!quoted && block.ProjectVersion == V21.Version && !block.Optimized
                 && DbTypes.IsV21HardwareWord(name, (string?)member.Attribute("RID"))
                 && (symbolicStorage || (bool?)member.Attribute("StoredHardwareWord") == true))
@@ -192,7 +191,13 @@ public static partial class DbDecoder
                         => new(name, null, null, false),
                     _ => scalar
                 };
-            if (block.Optimized && block.ProjectVersion is V14.Version or V15.Version or V18.Version
+            if (!quoted && block.ProjectVersion is (V14.Version or V20.Version) && !block.Optimized
+                && (bool?)context.Attribute("SerialModbusPort") == true
+                && (symbolicStorage || (bool?)member.Attribute("SymbolicOnly") == true)
+                && (name, (string?)member.Attribute("RID")) is (("HW_IO", "0x02000095") or ("PORT", "0x020000AD")
+                    or ("Variant", "0x0200003F")))
+                scalar = new(name, null, null, false);
+            if (block.Optimized && block.ProjectVersion is V14.Version or V15.Version or V16.Version or V18.Version or V20.Version
                 && (bool?)member.Attribute("MotionObjectReference") == true)
                 return new(name, null, null, false);
             if (!quoted && !block.Optimized && block.ProjectVersion is (V14.Version or V15.Version or V15_1.Version or V17.Version or V18.Version)
@@ -223,10 +228,11 @@ public static partial class DbDecoder
             if (!quoted && block.Optimized && block.ProjectVersion is (V14.Version or V15.Version or V18.Version)
                 && name == "HW_HSC" && (string?)member.Attribute("RID") == "0x02000098")
                 scalar = new(name, null, null, false);
-            if (!quoted && block.Optimized && block.ProjectVersion == V18.Version
+            if (!quoted && block.Optimized && block.ProjectVersion is (V16.Version or V18.Version)
                 && name == "OB_ANY" && (string?)member.Attribute("RID") == "0x020000A0")
                 scalar = new(name, null, null, false);
-            if (!quoted && block.Optimized && block.ProjectVersion == V15.Version
+            if (!quoted && block.Optimized && (block.ProjectVersion == V15.Version
+                    || block.ProjectVersion is (V14.Version or V16.Version) && (bool?)context.Attribute("SerialModbusPort") == true)
                 && name == "PORT" && (string?)member.Attribute("RID") == "0x020000AD")
                 scalar = new(name, null, null, false);
             if (!quoted && block.Optimized && name == "Variant" && (bool?)member.Attribute("SymbolicVariant") == true)

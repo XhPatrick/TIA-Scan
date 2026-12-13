@@ -78,7 +78,11 @@ class Session:
 
     def review(self, engine, job, **request):
         payload = (json.dumps(request, ensure_ascii=False) + "\n").encode("utf-8")
-        with self._lock:
+        # A cancelled search must be able to leave the queue while another
+        # request owns the reader. Selection commits (job=None) wait normally.
+        while not self._lock.acquire(timeout=0.05 if job is not None else -1):
+            job.check()
+        try:
             if job is not None:
                 job.check()
             if self._reader is not None and self._reader.poll() is not None:
@@ -104,6 +108,8 @@ class Session:
             if isinstance(result, dict) and "error" in result:
                 raise RuntimeError(result["error"])
             return result
+        finally:
+            self._lock.release()
 
     def _stop_reader(self):
         if self._reader is not None:

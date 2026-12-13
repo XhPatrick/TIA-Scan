@@ -47,13 +47,12 @@ internal sealed record ClassicProjectFiles(string Name, IReadOnlyList<ClassicPro
             .Where(p => programNames == null || programNames.Contains(p.Name)).ToArray();
         if (selected.Length == 0)
             return new ClassicProjectFiles(name, []);
-        var links = File.ReadAllBytes(Path.Combine(root, "hrs", "linkhrs.lnk"));
+        var links = File.ReadAllBytes(ProjectPath(root, "hrs", "linkhrs.lnk"));
         var mapped = selected.Select(p => (p.Id, p.Name, Links: ReadProgramLinks(links, p.Row.Int("RSRVD4_L")))).ToArray();
         var symbolIds = mapped.Select(p => p.Links.Symbols).Where(id => id != 0).ToHashSet();
-        var symbolIndexPath = Path.Combine(root, "YDBs", "SYMLISTS.DBF");
         var symbolFolders = new Dictionary<int, string>();
         if (symbolIds.Count > 0)
-            foreach (var row in new ClassicDbf(symbolIndexPath).Active)
+            foreach (var row in new ClassicDbf(ProjectPath(root, "YDBs", "SYMLISTS.DBF")).Active)
             {
                 int id = row.Int("_ID");
                 if (!symbolIds.Contains(id)) continue;
@@ -71,9 +70,33 @@ internal sealed record ClassicProjectFiles(string Name, IReadOnlyList<ClassicPro
         return new ClassicProjectFiles(name, result);
     }
 
+    // Classic archives retain the casing used when the original Windows project was packaged.
+    private static string ProjectPath(string directory, params string[] parts)
+    {
+        foreach (var part in parts)
+        {
+            var exact = Path.Combine(directory, part);
+            if (Path.Exists(exact) || !Directory.Exists(directory))
+            {
+                directory = exact;
+                continue;
+            }
+            var matches = Directory.EnumerateFileSystemEntries(directory)
+                .Where(entry => Path.GetFileName(entry).Equals(part, StringComparison.OrdinalIgnoreCase))
+                .Take(2).ToArray();
+            directory = matches.Length switch
+            {
+                0 => exact,
+                1 => matches[0],
+                _ => throw new InvalidDataException($"STEP 7 Classic 工程目录中有多个同名项：{exact}。")
+            };
+        }
+        return directory;
+    }
+
     private static IEnumerable<(int Id, string Name, ClassicDbf.Row Row)> ReadProgramDirectory(string root, Encoding encoding)
     {
-        var table = new ClassicDbf(Path.Combine(root, "hrs", "S7RESOFF.DBF"));
+        var table = new ClassicDbf(ProjectPath(root, "hrs", "S7RESOFF.DBF"));
         var rows = table.Active.Select(r => (Id: r.Int("ID"), Name: r.Text("NAME", encoding), Row: r))
             .OrderBy(p => p.Id).ToArray();
         if (rows.Select(p => p.Id).Distinct().Count() != rows.Length)
@@ -97,7 +120,7 @@ internal sealed record ClassicProjectFiles(string Name, IReadOnlyList<ClassicPro
     private static Encoding ReadEncoding(string root)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        string path = Path.Combine(root, "Global", "Language");
+        string path = ProjectPath(root, "Global", "Language");
         if (!File.Exists(path)) return Encoding.GetEncoding(1252);
         using var reader = new StreamReader(path, Encoding.ASCII);
         for (int i = 0; i < 3; i++) reader.ReadLine();
@@ -149,7 +172,7 @@ internal sealed record ClassicProjectFiles(string Name, IReadOnlyList<ClassicPro
         if (folder.Length == 0 || folder is "." or ".." ||
             folder.IndexOfAny(['/', '\\', ':']) >= 0 || folder.EndsWith('.') || folder.EndsWith(' '))
             throw new InvalidDataException($"STEP 7 Classic 符号表 {id} 的目录名无效。");
-        var table = new ClassicDbf(Path.Combine(root, "YDBs", folder, "SYMLIST.DBF"));
+        var table = new ClassicDbf(ProjectPath(root, "YDBs", folder, "SYMLIST.DBF"));
         var result = new List<ClassicSymbol>();
         foreach (var r in table.Active)
         {
@@ -163,11 +186,11 @@ internal sealed record ClassicProjectFiles(string Name, IReadOnlyList<ClassicPro
 
     private static List<ClassicBlock> ReadBlocks(string root, int folderId, List<ClassicSymbol> symbols, Encoding encoding)
     {
-        var folder = Path.Combine(root, "ombstx", "offline", folderId.ToString("x8", CultureInfo.InvariantCulture));
-        var parents = new ClassicDbf(Path.Combine(folder, "BAUSTEIN.DBF"));
-        var parts = new ClassicDbf(Path.Combine(folder, "SUBBLK.DBF"));
-        using var references = new ClassicMemo(Path.Combine(folder, "BAUSTEIN.DBT"));
-        using var payloads = new ClassicMemo(Path.Combine(folder, "SUBBLK.DBT"));
+        var folder = ProjectPath(root, "ombstx", "offline", folderId.ToString("x8", CultureInfo.InvariantCulture));
+        var parents = new ClassicDbf(ProjectPath(folder, "BAUSTEIN.DBF"));
+        var parts = new ClassicDbf(ProjectPath(folder, "SUBBLK.DBF"));
+        using var references = new ClassicMemo(ProjectPath(folder, "BAUSTEIN.DBT"));
+        using var payloads = new ClassicMemo(ProjectPath(folder, "SUBBLK.DBT"));
         var names = symbols.ToLookup(s => s.Operand, s => s.Name, StringComparer.OrdinalIgnoreCase);
         var blocks = new List<ClassicBlock>();
         foreach (var parent in parents.Active)

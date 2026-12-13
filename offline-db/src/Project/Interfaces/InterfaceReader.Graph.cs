@@ -29,6 +29,7 @@ internal static partial class NativeProject
 
             // GRAPH_BASE and private implementation instances have stored bindings even
             // though their members are absent from the instance DB in the editor.
+            bool v20 = projectVersion == V20.Version;
             void RemoveBinding(int slot, string name, string kind, string version, IEnumerable<XElement> fields)
             {
                 var target = slots[slot];
@@ -46,6 +47,11 @@ internal static partial class NativeProject
                 bool pointsToInterface = HasV151TimerVectors(library, label)
                     ? ObjectVector(library, 148).Contains(key)
                     : Relations(library, 76).Contains((0x222610u, key));
+                if (v20 && name == "IEC_TIMER" && label == "_BIVE:IEC_TIMER/1.0.8/b68d17d6-3fcc-4468-818a-b36d847990bb")
+                {
+                    CheckRegisteredType(key, target, library);
+                    pointsToInterface = true;
+                }
                 if (!label.StartsWith($"_BIVE:{name}/{version}/", StringComparison.Ordinal)
                     || One(Relations(library, 72), 0x1200c).Type != 0x221608
                     || !pointsToInterface)
@@ -53,7 +59,7 @@ internal static partial class NativeProject
                 binding.Remove();
             }
 
-            RemoveBinding(Slot(baseMember, slots), "GRAPH_BASE", "FB", "1.0.1", [baseMember]);
+            RemoveBinding(Slot(baseMember, slots), "GRAPH_BASE", "FB", v20 ? "1.0.2" : "1.0.1", [baseMember]);
             baseMember.Remove();
             var staticKey = slots[Slot(section, slots)];
             if (staticKey.Type != Part)
@@ -70,11 +76,13 @@ internal static partial class NativeProject
                 var type = Required(group.First(), "Type");
                 var (kind, version) = type switch
                 {
-                    "G7_IfParPlus_V2" when optimizedS71500V151 => ("UDT", "1.0.1"),
+                    "G7_IfParPlus_V2" when optimizedS71500V151 || v20 => ("UDT", "1.0.1"),
                     "Program_Alarm" when optimizedS71500V151 => ("FB", "1.0.9"),
+                    "Program_Alarm" when v20 => ("FB", "1.0.10"),
+                    "IEC_TIMER" when v20 => ("UDT", "1.0.8"),
                     "G7_IfParPlus_V6" => ("UDT", "1.0.1"),
                     "Diag_Alarm" => ("FB", "1.0.6"),
-                    "IEC_TIMER" => ("UDT", optimizedS71500V151 ? "1.0.6" : "1.0.7"),
+                    "IEC_TIMER" => ("UDT", optimizedS71500V151 || s71500V16 ? "1.0.6" : "1.0.7"),
                     _ => throw new NotSupportedException($"尚未核验 GRAPH 内部类型 {type}。")
                 };
                 if (group.Any(m => Required(m, "Type") != type))

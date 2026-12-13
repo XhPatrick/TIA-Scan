@@ -24,7 +24,6 @@ internal static class OfflineProject
     {
         var plc = scope?.Plc ?? filters.Plc;
         if (entry.Version == ClassicReader.Version) return ClassicReader.Read(entry, filters.Db, plc, scope);
-        return NativeProject.Open(entry, filters.Db, plc, scope, access)
-            .Select(b => new ProjectBlock(b.Plc, b.Number, b.Name, b.Optimized, DbDecoder.Read(b)));
+        return NativeProject.Open(entry, filters.Db, plc, scope, access);
     }
 }

@@ -10,6 +10,31 @@ internal static partial class NativeProject
 {
     private sealed partial class InterfaceReader
     {
+        private bool EarlyUserType => optimizedS71200V14 || optimizedEt200V16;
+        private bool OptimizedNumberedFb => optimizedS71200V151 || optimizedEt200V16
+            || (optimized && s71500V17) || optimizedS71200V17 || optimizedV18Family is "ET200SP.CPU" or "S71500.CPU" or "S71200.CPU";
+
+        internal ObjectId? InstanceTemplate(List<(uint Kind, ObjectId Id)> links, string block)
+        {
+            ObjectId? template = links.Any(r => r.Kind == InstanceOfFb) ? One(links, InstanceOfFb) : null;
+            if (template is { Type: not 0x221001 })
+                throw new InvalidDataException($"{block} 的 FB 模板引用不符。");
+            if (!links.Any(r => r.Kind == InstanceOfUdt))
+                return template;
+            bool userType = links.Any(r => r.Kind == InstanceOfUdt && r.Id.Type == 0x221003);
+            if (!(projectVersion == V19.Version || optimizedV21 || optimizedEt200V18
+                || userType && (EarlyUserType || standardV21S71500)))
+                return template;
+            if (template != null)
+                throw new InvalidDataException($"{block} 同时引用 FB 与 UDT 模板。");
+            var udt = One(links, InstanceOfUdt);
+            if (udt.Type == 0x221003 || udt.Type == 0x221004 && optimizedV21)
+                return udt;
+            if (udt.Type == 0x221004 && projectVersion == V19.Version)
+                return null;
+            throw new InvalidDataException($"{block} 的 UDT 模板引用不符。");
+        }
+
         private static void BindStandardInOutSlots(XElement section, Func<XElement, bool> isReference)
         {
             var table = section.Element("Offsets")!;
@@ -121,16 +146,20 @@ internal static partial class NativeProject
                     when classicRecord => 52,
                 "_BIVE:TP/1.0.2/4af3f5bf-ba85-4ec3-aff1-06c64e9cae5a"
                     when classic && !nested && projectVersion is (V14.Version or V15.Version or V18.Version) => 3,
+                "_BIVE:TP/1.0.3/4af3f5bf-ba85-4ec3-aff1-06c64e9cae5a"
+                    when classic && !nested && projectVersion == V20.Version => 3,
                 "_BIVE:TON/1.0.2/b966b86b-3345-49ba-8b4b-c930e1b67fde" when classic
                     && (!nested && projectVersion is (V15.Version or V15_1.Version or V16.Version)
                         || projectVersion is V14.Version or V17.Version or V18.Version) => 4,
                 _ when classic && extendedInterface && label.StartsWith("_BIVE:TON/1.0.3/", StringComparison.Ordinal) => 4,
                 "_BIVE:TOF/1.0.2/e70266a6-4059-4b67-9311-bc3913a5916e"
                     when classic && projectVersion == V17.Version => 5,
+                "_BIVE:TOF/1.0.3/e70266a6-4059-4b67-9311-bc3913a5916e"
+                    when classic && !nested && projectVersion == V20.Version => 5,
                 "_BIVE:GET_SFB_PART/1.3.0/d7949cb6-2596-4454-97f2-3762339de757"
                     when nested && (optimizedS71500V18 || optimizedS71200V16) => 14,
                 "_BIVE:GET_SFB_PART/1.3.0/d7949cb6-2596-4454-97f2-3762339de757" when !nested && optimized
-                    && family == "S71200.CPU" && projectVersion == V14.Version => 14,
+                    && (optimizedS71200V14 || optimizedS71200V16 || s71500V16) => 14,
                 "_BIVE:PUT_SFB_PART/1.3.0/366e63d3-15d8-4ea8-b6de-0121462a47d4"
                     when optimizedS71200V16 || nested && optimizedS71500V18 => 15,
                 "_BIVE:PUT_SFB_PART/1.3.0/366e63d3-15d8-4ea8-b6de-0121462a47d4" when !nested && optimized
@@ -162,7 +191,17 @@ internal static partial class NativeProject
                 throw new InvalidDataException($"系统实例接口 {instance} 与所属 PLC 的功能块 {number} 不一致。");
             if (libraryFb || classicCtu && number == 0 || classicRecord && number is 52 or 53)
                 systemTypes[target] = library;
-            if (!nested && optimized && number == 14 && projectVersion == V14.Version)
+            if (!nested && (projectVersion == V16.Version && optimized && number == 14
+                || projectVersion == V20.Version && classic && number is 3 or 5))
+            {
+                var db = One(Relations(index.Read(instance), 72), UsedByBlock);
+                string name = number == 14 ? "GET_SFB" : library + "_SFB";
+                if (db.Type != Db || Text(program, 72, 30) != name || One(links, Owner) != cpu
+                    || !Relations(program, 132).Contains((0x22048u, db)))
+                    throw new InvalidDataException($"系统功能块 {name} 未指回当前 PLC 的实例 DB。");
+                if (number is 3 or 5) systemTypes[target] = library;
+            }
+            if (!nested && optimized && number == 14 && projectVersion is (V14.Version or V16.Version))
                 systemTypes[target] = "GET_SFB";
             if (!nested && optimized && number == 15 && projectVersion is (V14.Version or V15.Version or V16.Version))
                 systemTypes[target] = "PUT_SFB";

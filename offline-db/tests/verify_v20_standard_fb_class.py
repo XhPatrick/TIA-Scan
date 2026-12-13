@@ -8,11 +8,10 @@ from pathlib import Path
 import shutil
 import sqlite3
 import struct
-import subprocess
 from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 
-from compare_tia import cli
+from compare_tia import check_failed_block, cli
 
 
 # Active index entries and native object IDs in this exact project.
@@ -171,21 +170,18 @@ def verify(engine, project):
             assert block["db_name"] == "FB3_Alarme" and not block["optimized"]
             request = directory / "scope.json"
             request.write_text(json.dumps({"blocks": [block], "standard_only": True}), encoding="utf-8")
+            if case != "scalar":
+                reason = {"both": "FirstChild", "second": "SecondChild"}.get(case, "当前所有者不是 PLC 数据类型")
+                check_failed_block(engine, control, request, block, reason)
+                continue
             for command, args in (("read", ("--db", "6")), ("review-project", (request,))):
                 output = directory / (command + ".sqlite")
-                run = subprocess.run([engine, command, control, output, *args], capture_output=True,
-                                     encoding="utf-8", timeout=60)
-                if case == "scalar":
-                    assert run.returncode == 0, run.stderr
-                    with closing(sqlite3.connect(output)) as db:
-                        rows = db.execute("SELECT path,absolute_address FROM members ORDER BY layout_bit").fetchall()
-                    assert rows == [("Before", "DB6.DBD0"), ("FirstChild", "DB6.DBD4"),
-                                    ("SecondChild", "DB6.DBD50"), ("AfterSecond", "DB6.DBD96")]
-                else:
-                    reason = {"both": "FirstChild", "second": "SecondChild"}.get(case, "当前所有者不是 PLC 数据类型")
-                    assert run.returncode and "FB3_Alarme [DB6]" in run.stderr and reason in run.stderr, (case, run.stderr)
-                    assert not output.exists(), (case, command, output)
-    print("V20 standard UDTs and following member verified. FB and misclassified FB controls rejected without a snapshot.")
+                cli(engine, command, control, output, *args)
+                with closing(sqlite3.connect(output)) as db:
+                    rows = db.execute("SELECT path,absolute_address FROM members ORDER BY layout_bit").fetchall()
+                assert rows == [("Before", "DB6.DBD0"), ("FirstChild", "DB6.DBD4"),
+                                ("SecondChild", "DB6.DBD50"), ("AfterSecond", "DB6.DBD96")]
+    print("V20 standard UDTs verified. Rejected FB controls retain only their review diagnostics.")
 
 
 if __name__ == "__main__":

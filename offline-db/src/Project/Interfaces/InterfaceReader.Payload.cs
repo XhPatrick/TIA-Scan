@@ -20,17 +20,25 @@ internal static partial class NativeProject
         private static string Required(XElement el, string name) =>
             (string?)el.Attribute(name) ?? throw new InvalidDataException($"接口声明缺少 {name}。");
 
-        private XElement? Payload(byte[] bytes, bool isRoot, bool standardShortGlobal = false)
+        private static XElement RequiredSection(XElement root, string name) =>
+            root.Elements("Member").Where(m => Required(m, "Name") == name).ToArray() switch
+            {
+                [var section] => section,
+                [] => throw new InvalidDataException($"接口声明缺少 {name} 分区。"),
+                _ => throw new InvalidDataException($"接口声明包含重复的 {name} 分区。")
+            };
+
+        private XElement? Payload(byte[] bytes, bool isRoot, bool allowShortGlobal = false)
         {
             var segment = Segment(bytes, isRoot ? 64 : 60);
             int header = checked((int)U32(segment, 4));
             if (header != (extendedInterface ? 24 : 22)) throw new NotSupportedException("原生接口头与工程版本不一致。");
             int packet = header + 46;
             bool v14Constant = projectVersion == V14.Version && optimized && !isRoot && segment[9] == 39;
-            bool shortGlobal = standardShortGlobal && segment[9] == 2;
+            bool shortGlobal = allowShortGlobal && segment[9] == 2;
             if (v14Constant || shortGlobal)
             {
-                int prefix = checked((int)U32(segment, 14));
+                int prefix = checked((int)U32(segment, extendedInterface ? 16 : 14));
                 if (prefix == header + 44 && segment[prefix] < 128 && segment[prefix] == segment.Length - prefix)
                 {
                     packet = prefix + 1;
@@ -41,10 +49,12 @@ internal static partial class NativeProject
                             ? empty.Nodes().ToArray() is [XElement extension] && extension.Name == "ExtensionMemory"
                                 && !extension.HasAttributes && !extension.Nodes().Any()
                                 && (string?)empty.Attribute("RIdSlots") == "0" && empty.Attributes().Count() == 2
-                            : !empty.Nodes().Any() && empty.Attributes().Count() == 1;
+                            : !empty.Nodes().Any() && (optimizedS71200V20
+                                ? empty.Attributes().Count() == 2 && (string?)empty.Attribute("RIdSlots") == "0"
+                                : empty.Attributes().Count() == 1);
                         if (empty.Name != "Root" || !validShape
                             || !Guid.TryParseExact((string?)empty.Attribute("InterfaceGuid"), "D", out _))
-                            throw new NotSupportedException("尚未核验的标准 DB 短接口。");
+                            throw new NotSupportedException("尚未核验的 DB 短接口。");
                         return empty;
                     }
                 }

@@ -28,6 +28,8 @@ class Pick(NamedTuple):
 
 class Review(QObject):
     message = Signal(str)
+    result_copied = Signal(str, object)
+    catalog_changed = Signal()
     counts_changed = Signal()
     pick_finished = Signal(object)
     picks_idle = Signal()
@@ -251,10 +253,14 @@ class Review(QObject):
             return text.getvalue().removesuffix("\r\n")
 
         def copied(text):
-            QApplication.clipboard().setText(text)
+            self.copy_result(text)
             self.message.emit("")
 
         self.perform(collect, copied, "正在复制已勾选行", cancellable=True)
+
+    def copy_result(self, text, row=None):
+        QApplication.clipboard().setText(text)
+        self.result_copied.emit(text, row)
 
     def run(self, action, *, only_checked=None, filters=None, preserve_position=False):
         if not self.session:
@@ -284,6 +290,8 @@ class Review(QObject):
             if preserve_position:
                 table.verticalScrollBar().setValue(scroll)
             text = {"apply": "规则已应用", "restore": "已恢复全部点位", "delete": "已删除所选点位"}.get(action, "")
+            if text:
+                self.catalog_changed.emit()
             self.message.emit(self.pick_error or text)
             self.pick_error = ""
 

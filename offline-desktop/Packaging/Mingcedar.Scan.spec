@@ -1,4 +1,5 @@
 from pathlib import Path
+from PyInstaller.utils.hooks import copy_metadata
 from PyInstaller.utils.win32 import versioninfo as vi
 
 desktop = Path(SPECPATH).parent
@@ -6,10 +7,14 @@ ui = desktop / "scan_ui"
 analysis = Analysis(
     [str(desktop / "main.py")],
     pathex=[str(desktop)],
+    # Leave even the Python loaders of the LGPL libraries replaceable.
+    module_collection_mode={"asyncua": "py", "PySide6": "py", "shiboken6": "py"},
     datas=[
         (str(ui / "theme.qss"), "scan_ui"),
         (str(ui / "assets"), "scan_ui/assets"),
         (str(ui / "VERSION"), "scan_ui"),
+        *copy_metadata("asyncua", recursive=True),
+        *copy_metadata("python-snap7"),
     ],
 )
 # Analyze the Python imports first so Qt hooks and standard-library dependencies

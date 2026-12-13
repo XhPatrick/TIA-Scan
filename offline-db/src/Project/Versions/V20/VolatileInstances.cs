@@ -45,8 +45,8 @@ internal static partial class NativeProject
                 .ToDictionary(e => (int)e.Attribute("SubPartIndex")!);
             BindOptimizedInOutUdtSlots(child, childTypes);
             var childSections = child.Elements("Member").ToArray();
-            var input = childSections.Single(s => (string?)s.Attribute("Name") == "Input");
-            var indirect = childSections.Single(s => (string?)s.Attribute("Name") == "InOut").Elements("Member").ToArray();
+            var input = RequiredSection(child, "Input");
+            var indirect = RequiredSection(child, "InOut").Elements("Member").ToArray();
             if (childSections.Except([input]).Where(s => (string?)s.Attribute("Name") != "InOut").Any(s => s.Elements("Member").Any())
                 || (int?)layout.Attribute("SlotPointerCount") != indirect.Length || indirect.Any(m => (bool?)m.Attribute("ReferenceParameter") != true))
                 throw new NotSupportedException("V20 易失子 FB 含未核验的接口成员。");

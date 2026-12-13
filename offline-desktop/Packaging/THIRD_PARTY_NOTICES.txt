@@ -9,3 +9,20 @@ The bundled Python runtime is distributed under the PSF license.
 See Python-LICENSE.txt.
 PyInstaller bootloader — see PyInstaller.txt for its license and bootloader exception.
 Windows extension builds linked with the MinGW-w64 runtime include its notice in MinGW-w64.txt.
+
+OPC UA · asyncua 2.2.0 (LGPL-3.0-or-later)
+Copyright © opcua-asyncio contributors
+停用程序后，可在副本中将 runtime/asyncua 替换为接口兼容的 Python 源码包。
+您有权修改、替换该库并为调试这些修改进行逆向工程。
+Close the application before replacing runtime/asyncua in a copy with
+a compatible Python source package. You may modify or replace this
+library and reverse engineer for debugging those modifications.
+See runtime/asyncua-2.2.0.dist-info/licenses/COPYING and the license texts
+in licenses/Qt/LGPL-3.0.txt and licenses/Qt/GPL-3.0.txt.
+对应源码 / Corresponding source (asyncua-2.2.0.tar.gz)
+https://pypi.org/project/asyncua/2.2.0/#files
+
+S7 client: python-snap7 3.8.0 (MIT), copyright 2013 Gijs Molenaar and
+Stephan Preeker. See runtime/python_snap7-3.8.0.dist-info/licenses/LICENSE.
+The protocol libraries' runtime dependencies include their distribution
+metadata and license notices in the respective runtime/*.dist-info directories.

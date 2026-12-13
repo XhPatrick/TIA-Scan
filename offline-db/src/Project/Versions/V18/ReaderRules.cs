@@ -30,22 +30,29 @@ internal static partial class NativeProject
         };
 
         private const string RampFunctionRegistration = "_BIVE:RampFunction_FB_1135_S71200/1.0.3/78a5a57b-c805-48b3-b7a3-20e2ce47235a";
+        private const string RampFunction1500 = "_BIVE:RampFunction_FB_1135_S71500/1.0.3/78a5a57b-c805-48b3-b7a3-20e2ce47235a";
 
-        private XElement LoadRampFunction(ObjectId block, ObjectId instance, ObjectId fb, ObjectId library, XElement values)
+        private XElement LoadRampFunction(ObjectId block, ObjectId instance, ObjectId fb, ObjectId library, XElement? values)
         {
             var program = index.Read(fb);
             var programLinks = Relations(program, 128);
             var source = index.Read(library);
             var uses = Relations(source, 76);
             if (Text(program, 72, 30) != "RampFunction" || Text(program, 72, 40) != "FB.TO.PID.AuxFct.RampFunction"
-                || Text(program, 104, 38) != "RampFunction_FB_1135_S71200" || U32(Segment(program, 104), 33) != 1135
+                || Text(program, 104, 38) != TypeName(Text(source, 44, 6)) || U32(Segment(program, 104), 33) != 1135
                 || One(programLinks, Target) != cpu || One(programLinks, 0x22260c) != library
                 || !Relations(program, 132).Contains((0x22048u, block))
                 || One(Relations(source, 72), 0x1200c).Type != 0x221608
                 || !uses.Contains((0x22260bu, fb)) || !uses.Contains((0x222610u, instance)))
                 throw new InvalidDataException($"RampFunction 实例 {instance} 与所属 PLC 或库声明不符。");
 
+            if (s71500V17 && ((source[26], source[27], program[26], program[27]) != (9, 5, 0x17, 5)
+                || One(programLinks, Owner) != cpu
+                || uses.Where(r => r.Kind == UsedParts && r.Id != default).Select(r => r.Id).ToArray() is not [{ Type: Interface } cycleTime]
+                || Text(index.Read(cycleTime), 44, 6) != "_BIVE:AuxFct_CycleTime/1.0.1/81bbd5d3-c7bc-4600-a0a4-51aecc8f4332"))
+                throw new InvalidDataException($"RampFunction 实例 {instance} 的周期参数与库版本不符。");
             var root = TechnologyInterface(library, source, sections: true);
+            if (values == null) return root;
             var presets = root.Elements("Member").Where(section => (string?)section.Attribute("Name") == "Static")
                 .Elements("Member").Where(member => (string?)member.Attribute("RID") == "0x02000008")
                 .Select(member => Required(member, "ID")).ToHashSet(StringComparer.Ordinal);

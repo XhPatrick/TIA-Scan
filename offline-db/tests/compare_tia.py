@@ -20,6 +20,30 @@ def cli(engine, *args):
     return result.stdout
 
 
+def check_failed_block(engine, project, scope, block, expected_reason):
+    """Verify a rejected block in a disposable single-block project selection."""
+    strict = project.parent / "read.sqlite"
+    number = block["db_number"]
+    result = subprocess.run([engine, "read", project, strict, "--db", str(number)],
+                            capture_output=True, encoding="utf-8", timeout=60)
+    reason = result.stderr.strip().removeprefix("ssdb: ")
+    assert result.returncode and not strict.exists(), (project, result.stderr)
+    assert f'{block["db_name"]} [DB{number}]' in reason and expected_reason in reason, reason
+
+    review = project.parent / "review-project.sqlite"
+    cli(engine, "review-project", project, review, scope)
+    catalog = json.loads(cli(engine, "catalog", review))
+    failed, = catalog["blocks"]
+    assert catalog["is_subset"] and failed["member_count"] == 0, catalog
+    assert all(failed[k] == block[k] for k in ("plc", "db_number", "db_name", "optimized")), failed
+    assert failed["unsupported_reason"] == reason, failed
+    with closing(sqlite3.connect(review)) as db:
+        assert db.execute("SELECT count(*) FROM blocks").fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM leaves").fetchone() == (0,)
+        assert db.execute("SELECT plc,db_number,reason FROM scan_failures").fetchall() == [
+            (block["plc"], number, reason)]
+
+
 def snapshot(file):
     with closing(sqlite3.connect(file)) as db:
         # A new empty metadata table marks snapshots that have already passed operand filtering.

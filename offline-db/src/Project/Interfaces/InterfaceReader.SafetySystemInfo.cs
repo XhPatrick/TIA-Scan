@@ -27,7 +27,7 @@ internal static partial class NativeProject
                 .Where(e => (int?)e.Attribute("SubPartIndex") == slot).ToArray();
             string label = Text(ownerRecord, 44, 6);
             if (!(optimizedS71500V18 || optimized && V19S71500 || optimizedV20SafetyCpu || optimizedV21S71500) || library.Type != 0x221608
-                || !(IsSafetySystemInfoRegistration(label) || optimizedV20SafetyCpu && label == V20RuntimeInfo)
+                || !(IsSafetySystemInfoRegistration(label) || optimizedV20SafetyCpu && label is V20RuntimeInfo or V20S71200RuntimeInfo)
                 || Required(field, "RID") != "0x02080022"
                 || Required(field, "Type") != "F_SYSINFO" || Required(field, "Name") != "F_SYSINFO"
                 || bindings is not [var binding] || Required(binding, "Name") != "F_SYSINFO" || Required(binding, "BlockClass") != "UDT"

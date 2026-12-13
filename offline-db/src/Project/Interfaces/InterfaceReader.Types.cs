@@ -47,7 +47,9 @@ internal static partial class NativeProject
             {
                 if (optimizedV21S71500 && ((primitive, rid) is
                     (("HW_SUBMODULE", 0x02000097) or ("HW_DEVICE", 0x02000093 or 0x02010093) or ("HW_IO", 0x02010095))
-                    || DbTypes.IsV21HardwareWord(primitive, value)))
+                    || DbTypes.IsV21HardwareWord(primitive, value))
+                    || optimizedEt200V15 && (primitive, rid) == ("HW_IO", 0x02000095u)
+                    || optimizedS71200V16 && (primitive, rid) is (("HW_INTERFACE", 0x0200009B) or ("HW_DEVICE", 0x02000093)))
                     member.SetAttributeValue("OptimizedHardwareId", true);
                 if (optimizedV21 && rid == 0x02000043 && primitive == "DTL" && member.Attribute("SubPartIndex") != null
                     && externals.TryGetValue(Slot(member, slots), out var dtl) && (bool?)dtl.Attribute("OptimizedDtlFields") == true
@@ -75,25 +77,37 @@ internal static partial class NativeProject
                          or (V18.Version, true, 0x0200001e, "IEC_Counter", "CTU_INT" or "CTUD_INT")
                          or (V17.Version, true, 0x0200001f, "IEC_Timer", "TON_TIME" or "TP_TIME")
                          or (V17.Version, true, 0x0200001e, "IEC_Counter", "CTU_INT"))
+                        || projectVersion == V20.Version && optimized && (rid, primitive, declared) is
+                            ((0x0200001f, "IEC_Timer", "TP_TIME") or (0x0200001e, "IEC_Counter", "CTUD_INT"))
+                            && (Text(index.Read(cpu), 64, 38) == "S71500.CPU"
+                                || declared == "TP_TIME" && externals.TryGetValue(Slot(member, slots), out var pulse)
+                                    && (bool?)pulse.Attribute("V20PulseTimer") == true)
                         || standardV21S71500 && (rid, primitive, element) is
                             ((0x0200001f, "IEC_Timer", "IEC_TIMER" or "TOF_TIME" or "TP_TIME")
                             or (0x0200001e, "IEC_Counter", "CTU_INT" or "IEC_COUNTER"))
                         || optimizedS71500V151 && (rid, primitive, element) is
-                            ((0x0200001fu, "IEC_Timer", "TON_TIME") or (0x0200001eu, "IEC_Counter", "CTUD_INT"))
+                            ((0x0200001fu, "IEC_Timer", "TON_TIME" or "TOF_TIME" or "TP_TIME")
+                            or (0x0200001eu, "IEC_Counter", "CTU_INT" or "CTUD_INT"))
                         || optimizedS71200V151 && (rid, primitive, element) == (0x0200001fu, "IEC_Timer", "TON_TIME")
+                        || optimizedS71200V16 && (rid, primitive, element) is (0x0200001fu, "IEC_Timer", "TON_TIME" or "IEC_TIMER")
+                        || optimizedEt200V16 && (rid, primitive, element) is (0x0200001fu, "IEC_Timer", "TON_TIME" or "TOF_TIME")
                         || standardV14Family == "S71500.CPU"
                             && (rid, primitive, element) == (0x0200001fu, "IEC_Timer", "TON_TIME")
                         || s71500V16 && (rid, primitive, element) is
                             ((0x0200001fu, "IEC_Timer", "TON_TIME" or "TOF_TIME" or "TONR_TIME" or "IEC_TIMER")
                             or (0x0200001eu, "IEC_Counter", "CTU_INT"))
+                        || optimizedS71200V14 && (rid, primitive, element) == (0x0200001eu, "IEC_Counter", "IEC_COUNTER")
                         || optimizedS71500V14 && (rid, primitive, element) is
                             ((0x0200001fu, "IEC_Timer", "TON_TIME" or "TOF_TIME") or (0x0200001eu, "IEC_Counter", "CTU_INT" or "CTD_INT")))
                     {
                         int slot = Slot(member, slots);
                         string library = primitive == "IEC_Timer" ? "IEC_TIMER" : "IEC_COUNTER";
                         if (systemTypes.GetValueOrDefault(slots[slot]) != library || !externals.TryGetValue(slot, out var binding)
+                            || projectVersion == V20.Version && (string?)binding.Attribute("BlockClass") != "UDT"
                             || !binding.Elements("Usage").Any(u => (string?)u.Attribute("Path") == path && (string?)u.Attribute("Name") == name))
                             throw new InvalidDataException($"{name} 的 IEC 成员与系统类型用途记录不符。");
+                        if (projectVersion == V20.Version && library == "IEC_COUNTER")
+                            CheckCounterFields(parts[slots[slot].ToString()], "Int");
                         member.SetAttributeValue("Type", declared[..^element.Length] + library);
                         return;
                     }
@@ -132,10 +146,13 @@ internal static partial class NativeProject
                 && (shape == 0x9900) == declared.StartsWith("Array[", StringComparison.OrdinalIgnoreCase)
                 && slots[Slot(member, slots)].Type == Interface)
             {
-                bool openArray = optimizedV21 && shape == 0x9900 && declared.StartsWith("Array[*] of ", StringComparison.OrdinalIgnoreCase);
+                bool openArray = (optimizedV21 || optimizedS71200V14) && shape == 0x9900
+                    && declared.StartsWith("Array[*] of ", StringComparison.OrdinalIgnoreCase);
                 bool namedUdt = (optimizedEt200V18 || optimizedS71500V18) && shape == 0x9100 && declared.StartsWith('"') && declared.EndsWith('"');
                 if ((openArray || namedUdt)
-                    && externals.TryGetValue(Slot(member, slots), out var target) && (string?)target.Attribute("BlockClass") == "UDT"
+                    && externals.TryGetValue(Slot(member, slots), out var target)
+                    && (optimizedS71200V14 ? (uint?)target.Attribute("InOutUdtNumber") == (rid & 0xffff)
+                        : (string?)target.Attribute("BlockClass") == "UDT")
                     && target.Elements("Usage").Any(u => (string?)u.Attribute("Section") == "InOut"
                         && (string?)u.Attribute("Path") == path && (string?)u.Attribute("Name") == name))
                     member.SetAttributeValue("ReferenceParameter", true);
@@ -161,7 +178,7 @@ internal static partial class NativeProject
                 return;
             }
             if ((standardV14Family is ("S7300.CPU" or "S71500.CPU") || splitFbLayout
-                    || optimizedEt200V18 || s71500V17 && optimized || optimizedS71200V17)
+                    || OptimizedNumberedFb || optimizedS71500V151)
                 && (shape == 0x9300 || splitFbLayout && shape == 0x9b00) && declared != null
                 && externals.TryGetValue(Slot(member, slots), out var userFb)
                 && (uint?)userFb.Attribute("UserFbNumber") is uint fbNumber
@@ -186,15 +203,19 @@ internal static partial class NativeProject
                 && (shape == 0x9b00) == declared.StartsWith("Array[", StringComparison.OrdinalIgnoreCase)
                 && nestedFbs.Contains(slots[Slot(member, slots)]))
                 return;
-            bool inlineStructArray = (extendedInterface && optimized
-                || projectVersion == V17.Version || optimizedS71500V18)
-                && (rid >> 24) == 0x9a
-                && (rid & 0xffff) == 0 && (shape & 0xff) != 0;
-            bool compiledStructArray = splitFbLayout && (rid >> 24) is (0x99 or 0x9a or 0x9b)
+            bool structArray = (rid >> 24) switch
+            {
+                0x99 => splitFbLayout || optimizedS71500V18 || optimizedV20Family == "S71500.CPU",
+                0x9a => splitFbLayout || extendedInterface && optimized || projectVersion == V17.Version || optimizedS71500V18,
+                0x9b => splitFbLayout || optimizedV18Family is "S71200.CPU" or "S71500.CPU",
+                _ => false
+            };
+            bool compiledStructArray = structArray
                 && (rid & 0xffff) == 0 && (shape & 0xff) != 0;
             // The member part carries the element fields and their compiled bit extent.
-            if ((inlineStructArray || compiledStructArray || (optimizedS71200V14 || StandardS71500V16) && rid == 0x9a010000
-                    || projectVersion == V14.Version && !optimized && rid == 0x9b010000)
+            if ((compiledStructArray || (optimizedS71200V14 || StandardS71500V16) && rid == 0x9a010000
+                    || projectVersion == V14.Version && !optimized && rid == 0x9b010000
+                    || optimizedS71200V20 && rid == 0x9b010000 && declared == "Array[0..32] of Struct")
                 && declared != null && declared.StartsWith("Array[", StringComparison.OrdinalIgnoreCase)
                 && ElementType(declared) == "Struct" && slots[Slot(member, slots)].Type == Part)
                 return;

@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QPushButton, QToolButton
+from PySide6.QtWidgets import QPushButton, QTabBar, QToolButton
 
 from .graphics import asset, icon
 from .i18n import language, tr
@@ -11,6 +11,24 @@ def style(app):
     app.setStyle("Fusion")
     sheet = Path(__file__).with_name("theme.qss").read_text(encoding="utf-8")
     app.setStyleSheet(sheet.replace("APP_ASSET", asset("").as_posix()))
+
+
+class SegmentedTabs(QTabBar):
+    def __init__(self, *labels, expanding=False):
+        super().__init__()
+        self.labels = labels
+        self.setProperty("role", "segmented")
+        self.setDrawBase(False)
+        self.setExpanding(expanding)
+        self.setUsesScrollButtons(False)
+        self.setElideMode(Qt.TextElideMode.ElideNone)
+        for label in labels:
+            self.addTab(tr(label))
+        language.changed.connect(self.retranslate)
+
+    def retranslate(self):
+        for index, label in enumerate(self.labels):
+            self.setTabText(index, tr(label))
 
 
 class TextButton(QPushButton):

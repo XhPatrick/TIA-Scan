@@ -10,6 +10,18 @@ internal static partial class NativeProject
 {
     private sealed partial class InterfaceReader
     {
+        private static void CheckClassicTimerLayout(XElement root)
+        {
+            if ((int?)root.Element("Offsets")?.Attribute("stdSize") != 176
+                || !root.Elements("Member").SelectMany(s => s.Elements("Member").Select(m =>
+                    (Required(s, "Name"), Required(m, "Name"), Required(m, "RID"), (int?)m.Attribute("StdO"))))
+                .SequenceEqual([("Input", "IN", "0x02000001", 0), ("Input", "PT", "0x0200000B", 16),
+                    ("Output", "Q", "0x02000001", 48), ("Output", "ET", "0x0200000B", 64),
+                    ("Static", "STATE", "0x02000002", 96), ("Static", "STIME", "0x0200000B", 112),
+                    ("Static", "ATIME", "0x0200000B", 144)]))
+                throw new InvalidDataException("S7-300 定时器的系统声明与编译布局不符。");
+        }
+
         private void RemoveHiddenGetImInstances(XElement root, ObjectId[] slots, HashSet<int> used, ObjectId owner)
         {
             if (root.Elements("Member").Where(s => (string?)s.Attribute("Name") == "Static").ToArray() is not [var section])
@@ -68,18 +80,22 @@ internal static partial class NativeProject
             section.SetAttributeValue("n", fields.Length - 1);
         }
 
+        private const string EarlyIecCounter = "_BIVE:IEC_COUNTER/1.0.1/79cc5f9a-540b-4051-95e8-c97eee64879f";
+
         private XElement ReadEarlyIec(ObjectId declaration, string label)
         {
             string family = Text(index.Read(cpu), 64, 38);
             string revision = (projectVersion, family) switch
             {
                 (V14.Version, "S71500.CPU") => "1.0.5",
-                (V14.Version, "S71200.CPU") when optimized => "1.0.5",
-                (V15_1.Version, "S71200.CPU") when optimized
-                    && label == "_BIVE:IEC_TIMER/1.0.6/b68d17d6-3fcc-4468-818a-b36d847990bb" => "1.0.6",
+                (V14.Version, "S71200.CPU") when optimized || p2pDefinitions.Contains(declaration) => "1.0.5",
+                (V15_1.Version, "S71200.CPU") when optimized && label is
+                    "_BIVE:IEC_TIMER/1.0.6/b68d17d6-3fcc-4468-818a-b36d847990bb" or EarlyIecCounter => "1.0.6",
                 (V15.Version or V15_1.Version, "S71500.CPU") when optimized => "1.0.6",
                 (V16.Version, "S71500.CPU") when label == V16IecTimer
-                    || optimized && label == "_BIVE:IEC_COUNTER/1.0.1/79cc5f9a-540b-4051-95e8-c97eee64879f" => "1.0.6",
+                    || optimized && label == EarlyIecCounter => "1.0.6",
+                (V16.Version, "ET200SP.CPU") when optimized && label == V16IecTimer
+                    && systemTypes.GetValueOrDefault(declaration) == "IEC_TIMER" => "1.0.6",
                 (V15.Version or V16.Version, "S71200.CPU") => "1.0.6",
                 (V18.Version, "S71200.CPU" or "S71500.CPU") => "1.0.7",
                 (V19.Version, "S71500.CPU") => "1.0.7",
@@ -100,7 +116,7 @@ internal static partial class NativeProject
             bool dcounter = (optimizedS71500V18 || s71500V17 && optimized)
                 && label == "_BIVE:IEC_DCOUNTER/1.0.1/fa91776b-f569-44f9-9e13-8904465237dd";
             if (dcounter || (projectVersion != V18.Version || family == "S71200.CPU" || optimizedS71500V18)
-                && label == "_BIVE:IEC_COUNTER/1.0.1/79cc5f9a-540b-4051-95e8-c97eee64879f")
+                && label == EarlyIecCounter)
             {
                 var counter = Load(declaration);
                 string countType = dcounter ? "DInt" : "Int";
@@ -114,6 +130,8 @@ internal static partial class NativeProject
             throw new NotSupportedException($"尚未核验 IEC 系统实例 {label} 的可见成员。");
         }
 
+        private const string V20Dcounter = "_BIVE:IEC_DCOUNTER/1.0.2/fa91776b-f569-44f9-9e13-8904465237dd";
+
         private static void CheckCounterFields(XElement counter, string countType)
         {
             var fields = counter.Elements("Member").Select(f =>
@@ -123,12 +141,12 @@ internal static partial class NativeProject
                 throw new NotSupportedException("未知的 IEC_COUNTER 系统接口。");
         }
 
-        private static XElement TimerInterface(XElement native, string hiddenFlags = "4112")
+        private static XElement TimerInterface(XElement native, string hiddenFlags = "4112", string timeType = "Time")
         {
             // V21 exports PT, ET, IN and Q. The implementation also stores ST and RU.
             var fields = native.Elements("Member").ToArray();
             string[] names = ["ST", "PT", "ET", "RU", "IN", "Q"];
-            string[] types = ["Time", "Time", "Time", "Bool", "Bool", "Bool"];
+            string[] types = [timeType, timeType, timeType, "Bool", "Bool", "Bool"];
             if (!fields.Select(f => (string?)f.Attribute("Name")).SequenceEqual(names) ||
                 !fields.Select(f => (string?)f.Attribute("Type")).SequenceEqual(types) ||
                 (string?)fields[0].Attribute("MFlags") != hiddenFlags || (string?)fields[3].Attribute("MFlags") != hiddenFlags)

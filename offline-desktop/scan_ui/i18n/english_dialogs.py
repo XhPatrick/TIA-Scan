@@ -1,4 +1,22 @@
 DIALOGS = {
+    "第三方许可": "Third-party licenses",
+    "声明与源码": "Notices and source",
+    "打开许可目录": "Open license folder",
+    "许可文件不可用，请核对安装目录。": "License file unavailable. Check the installation folder.",
+    "核对工程来源": "Check project source",
+    "入口名与库内工程名不同": "The entry and database have different project names",
+    "入口名　{entry_name}\n库内名　{database_name}\n{path}\n\n"
+    "请核对同目录的 System 数据库。继续后只读取所选范围，结果保留名称差异，在线测试不会自动使用这些点位。":
+        "Entry     {entry_name}\nDatabase     {database_name}\n{path}\n\n"
+        "Check the System database beside this file. Read-only review keeps both names in the results. "
+        "Online testing will not use these tags automatically.",
+    "只读查看": "Open read-only",
+    "入口与库名不同 · 只读": "Names differ · Read-only",
+    "入口名　{entry}\n库内名　{database}": "Entry     {entry}\nDatabase     {database}",
+    "已取消读取异名工程": "Project review cancelled",
+    "从剪贴板导入点位": "Import tags from clipboard",
+    "待导入点位": "Tags to import",
+    "确认导入": "Import",
     "选择 PLC": "Select PLC",
     "选择一台 PLC 进行扫描": "Choose one PLC to scan",
     "项目树范围": "Project tree",

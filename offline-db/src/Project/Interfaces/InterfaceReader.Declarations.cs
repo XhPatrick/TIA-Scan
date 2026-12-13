@@ -32,14 +32,26 @@ internal static partial class NativeProject
                 && (IsCommunicationType(currentSystem) || (optimizedS71500V18 || s71500V17 && optimized) && currentSystem == "TRCV"
                     || currentSystem is "PORT_CFG" or "RCV_PTP");
             bool modbusClient = currentSystem is "MB_CLIENT" or "MB_CLIENT_FB_1084_S71500";
+            if (projectVersion == V20.Version && currentSystem != null && V20SystemBlocks.TryGetValue(Text(bytes, 44, 6), out var v20Spec))
+                slots = V20BlockSlots(bytes, root, slots, v20Spec);
             // MB_CLIENT 3.1.3 indexes its private statics and nested sockets in the DB editor.
             if (currentSystem == "MBSERVER" || modbusClient && projectVersion != V15.Version
+                || optimizedS71200V14 && currentSystem == "MB_SERVER" && Text(bytes, 44, 6) == V14ModbusServer
                 || optimizedS71200V151 && currentSystem == "MB_SERVER" && Text(bytes, 44, 6) == ModbusServerV151)
                 SelectModbusMembers(key, root, slots, used, Text(bytes, 44, 6) == CompactModbusServer4);
             if (!optimized && currentSystem == "TCON_IP_v4")
                 root.SetAttributeValue("StandardConnectionParameters", true);
-            bool serialModbus = currentSystem is "MB_MASTER" or "MB_COMM_LOAD" or "MB_BASE";
-            // The active indexes include private byte buffers and internals on these three
+            if (v20S71200Connection && currentSystem == "TCON_IP_v4")
+                slots = V20ConnectionSlots(bytes, root, slots);
+            bool serialModbus = currentSystem is "MB_MASTER" or "MB_COMM_LOAD" or "MB_BASE" or "MB_SLAVE";
+            bool uss = optimizedS71200V14 && currentSystem is ("USS_DRV" or "USS_Drive_Control_FB_631_S71200" or "USS_BASE");
+            bool p2p = p2pDefinitions.Contains(key);
+            bool v20Serial = v20SerialDeclarations.Contains(key);
+            bool standardRtu = p2p && !optimized && Text(bytes, 44, 6) is V14RtuMaster or V14RtuSlave;
+            if (standardRtu) RemoveV14RtuViews(key, root, slots, used);
+            if (p2p || (optimizedS71200V14 || optimizedS71200V16) && currentSystem == "MB_COMM_LOAD")
+                root.SetAttributeValue("SerialModbusPort", true);
+            // The active indexes include private byte buffers and internals on these
             // interfaces. All indexed fields have MFlags bit 2 and no AT overlay.
             if (serialModbus && root.Elements("Member").Elements("Member").Any(m =>
                     m.Attribute("AtMemberID") != null || (((int?)m.Attribute("MFlags") ?? 0) & 4) == 0))
@@ -48,6 +60,8 @@ internal static partial class NativeProject
             bool getImData = currentSystem == "GET_IM_DATA" || (V19S71500 || standardV21S71500 || v21Diagnostic) && currentSystem == "Get_IM_Data";
             bool setTimeZone = currentSystem == "SET_TIMEZONE";
             bool getPut = currentSystem is "GET_SFB" or "PUT_SFB";
+            if (projectVersion == V20.Version && !optimized && currentSystem is ("TP" or "TOF"))
+                CheckClassicTimerLayout(root);
             bool hscExtended = currentSystem == "HSC_SFB_124_S71200";
             bool classicGetPut = currentSystem is "GET_E" or "PUT_E" or "GET_S" or "PUT_S"
                 or "GET_SFB_PART_CLASSIC" or "PUT_SFB_PART_CLASSIC";
@@ -56,11 +70,15 @@ internal static partial class NativeProject
             bool edgeInterface = currentSystem is "R_TRIG_1200" or "F_TRIG_1200" || edge1500;
             bool recordTransfer = (currentSystem, Text(bytes, 44, 6)) switch
             {
-                ("RDREC", V19ReadRecord) => StandardS71500V16 || V19S71500,
-                ("WRREC", V19WriteRecord) => V19S71500,
+                ("RDREC", V19ReadRecord) => p2p || optimizedEt200V15 || StandardS71500V16 || V19S71500,
+                ("WRREC", V19WriteRecord) => optimizedEt200V15 || V19S71500,
+                ("WRREC", V14WriteRecord) => p2p || optimizedS71200V14,
                 ("RDREC" or "WRREC", var label) when standardV21S71500 || v21Diagnostic => V21StandardLibraries.ContainsKey(label),
                 _ => false
             };
+            bool configure = optimizedS71200V14 && currentSystem == "T_CONFIG_SFB";
+            if (configure || recordTransfer && (p2p || optimizedEt200V15 || optimizedS71200V14))
+                CheckEarlyRecordParameters(root, slots, configure);
             bool classicSocket = projectVersion is (V14.Version or V16.Version) && !optimized
                 && currentSystem is ("TCON" or "TSEND" or "TRCV");
             bool classicSerial = classicS7300V15 && currentSystem is "P_PRINT" or "P_RCV";
@@ -88,7 +106,7 @@ internal static partial class NativeProject
                 || (string?)root.Element("Offsets")?.Attribute("Flags") != (edge1500 ? "0x91" : "0x10")))
                 throw new InvalidDataException($"触发器接口 {key} 的内嵌声明与库版本不符。");
             string edgeFlags = edge1500 ? "39" : "7";
-            if ((edge1500 || currentSystem == "F_TRIG_1200") && !root.Elements("Member").SelectMany(section => section.Elements("Member").Select(m =>
+            if (edgeInterface && !root.Elements("Member").SelectMany(section => section.Elements("Member").Select(m =>
                     ((string?)section.Attribute("Name"), (string?)m.Attribute("Name"), (string?)m.Attribute("RID"), (string?)m.Attribute("MFlags"))))
                 .SequenceEqual([("Input", "CLK", "0x02000001", edgeFlags), ("Output", "Q", "0x02000001", edgeFlags),
                                 ("Static", "Stat_Bit", "0x02000001", edgeFlags)]))
@@ -100,8 +118,10 @@ internal static partial class NativeProject
                 root.Elements("Externals").Elements("ExternalType").Select(e => (string?)e.Attribute("Name"))
                     .ToHashSet().SetEquals(["GraphTransition", "GraphStep"]) && Text(index.Read(cpu), 64, 38) == "S7300.CPU";
             if ((optimizedS71500V18
-                    || s71500V17 && optimized && (string?)root.Element("Offsets")?.Attribute("Flags") == "0x4DF"
-                    || optimizedS71500V151 && (string?)root.Element("Offsets")?.Attribute("Flags") == "0x49F")
+                    || (s71500V16 || s71500V17) && optimized && (string?)root.Element("Offsets")?.Attribute("Flags") == "0x4DF"
+                    || (optimizedS71500V151 || projectVersion == V20.Version && optimized
+                            && (bytes[26], bytes[27]) == (9, 5) && Text(index.Read(cpu), 64, 38) == "S71500.CPU")
+                        && (string?)root.Element("Offsets")?.Attribute("Flags") == "0x49F")
                 && root.Elements("Member").Any(m => (string?)m.Attribute("Type") == "GRAPH_BASE"))
                 graphStatics = VisibleGraphStatics(key, owners, root, slots, used);
             else if (classicGraph)
@@ -109,6 +129,8 @@ internal static partial class NativeProject
             bool graph = graphStatics != null || currentSystem != null && GraphTypeIds.ContainsKey(currentSystem);
             var externals = BindExternalTypes(key, root, slots, used, owners, currentSystem,
                 (communication, serialModbus, modbusClient, classicSerial, graph, classicGraph));
+            if (v20Serial && currentSystem == "Modbus_Master")
+                RemoveV20RtuViews(root, slots, externals);
             var rootOffsets = root.Element("Offsets");
             string? rootFlags = (string?)rootOffsets?.Attribute("Flags");
             int? standardFbEnd = null;
@@ -159,6 +181,7 @@ internal static partial class NativeProject
                     || optimizedS71200V17 && rootFlags == "0x13")
                 && slots.All(s => s == default || s.Type == Part);
             bool shortUserFb = (shortUserFbWithParts || IsV14EmptyOptimizedFb(root, slots)
+                    || IsShortSectionVector(key, root, rootFlags, slots)
                     || IsV20OptimizedIoFb(key, owners, root, slots))
                 && externals.Count == 0
                 && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221001);
@@ -166,15 +189,44 @@ internal static partial class NativeProject
             {
                 var fb = index.Read(One(owners, UsedByBlock));
                 var links = Relations(fb, 128);
-                shortUserFb = Text(fb, 72, 40) == "FB" && One(links, Target) == cpu && One(links, CurrentInterface) == key;
+                shortUserFb = (Text(fb, 72, 40) == "FB" || (bool?)root.Attribute("V20CompactIo") == true)
+                    && One(links, Target) == cpu && One(links, CurrentInterface) == key;
             }
             MergeMembers(root, "", slots, used, externals, compactSystemFb,
-                communication || getImData || setTimeZone || edgeInterface || getPut || classicInline
+                communication || getImData || setTimeZone || edgeInterface || getPut || classicInline || v20Serial || currentSystem is "SinaSpeed" or "CTRL_PWM"
                     || classicGetPut || classicIo || serialModbus || hscExtended
-                    || recordTransfer || (V19S71500 || StandardS71500V16 || standardV21S71500 || v21Diagnostic) && compactSystemFb,
+                    || uss || p2p || configure || recordTransfer || (V19S71500 || StandardS71500V16 || standardV21S71500 || v21Diagnostic) && compactSystemFb,
                 graphStatics, standardFbEnd, shortUserFb);
+            if (v20Serial && currentSystem == "Modbus_Master")
+                CheckRtuLayout(root, slots, externals);
+            else if (v20Serial)
+            {
+                if (!optimized)
+                {
+                    root.SetAttributeValue("SerialModbusPort", true);
+                    BindRtuStorage(root, currentSystem!);
+                }
+                CheckV20SerialParameters(root, currentSystem!);
+            }
+            if (standardRtu) CheckRtuLayout(root, slots, externals);
+            else if (p2p)
+            {
+                if (!recordTransfer) CheckP2pParameters(root);
+                if (!optimized) BindRtuStorage(root, currentSystem!);
+            }
             if (externals.Values.Any(e => (bool?)e.Attribute("V20VolatileInstances") == true))
                 VerifyV20VolatileParent(root, externals);
+            if (optimizedG2V20 && externals.Values.Any(e => (string?)e.Attribute("Name") == "TCON_IP_v4"))
+                BindG2ConnectionReferences(root, externals);
+            bool socketParameters = optimizedS71200V20 && currentSystem == null
+                && externals.Keys.Any(i => systemTypes.GetValueOrDefault(slots[i]) == "TCON_QDN_SEC");
+            if (socketParameters) BindSocketParameters(root);
+            if (optimizedS71200V20 && root.Descendants("Member").Any(m => (string?)m.Attribute("RID") == "0x9B010000"))
+                CheckV20DriveArray(key, bytes, root, slots);
+            if (v20S71200Connection && (communication || currentSystem == "TCON_QDN" || socketParameters))
+                foreach (var id in root.Descendants("Member").Where(m => ((string?)m.Attribute("Type"), (string?)m.Attribute("RID"))
+                             is ("CONN_OUC", "0x020000AA") or ("HW_ANY", "0x02000090")))
+                    id.SetAttributeValue("OptimizedHardwareId", true);
             if (externals.Values.Any(v20StandardFbBindings.Contains))
                 VerifyV20StandardFb(key, One(owners, UsedByBlock), root, externals);
             if (currentSystem is "GetChecksum" or "GetSMCinfo" or "Get_Name"
@@ -193,8 +245,12 @@ internal static partial class NativeProject
                         field.SetAttributeValue("DiagnosticIdentifier", true);
                 }
             }
-            if ((optimizedV21S71500 || optimized && V19S71500) && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221001))
+            if ((optimizedV21S71500 || optimized && V19S71500
+                    || optimizedS71200V16 && externals.Keys.Any(i => systemTypes.GetValueOrDefault(slots[i]) == "T_CON"))
+                && owners.Any(r => r.Kind == UsedByBlock && r.Id.Type == 0x221001))
                 BindOptimizedInOutUdtSlots(root, externals);
+            if (externals.Keys.Any(slot => systemTypes.GetValueOrDefault(slots[slot]) == "TO_PositioningAxis"))
+                BindMotionPointers(root, externals);
             if (winLcAlarmFb && standardFbEnd > 0)
             {
                 // The standard WinLC MC7 interface stores C_Alarm_s event identifiers as DWORDs.
@@ -229,7 +285,7 @@ internal static partial class NativeProject
             }
             if (currentSystem == "RCV_PTP")
             {
-                var input = root.Elements("Member").Single(m => (string?)m.Attribute("Name") == "Input");
+                var input = RequiredSection(root, "Input");
                 var buffer = input.Elements("Member").SingleOrDefault(m => (string?)m.Attribute("Name") == "BUFFER");
                 if (buffer == null || (string?)buffer.Attribute("RID") != "0x0200003F" || (int?)buffer.Attribute("SlotNo") != 0
                     || (int?)buffer.Attribute("MFlags") != 1031)
@@ -246,7 +302,7 @@ internal static partial class NativeProject
             }
             if (currentSystem == "WRREC_CLASSIC")
             {
-                var input = root.Elements("Member").Single(s => (string?)s.Attribute("Name") == "Input");
+                var input = RequiredSection(root, "Input");
                 var hiddenLength = input.Elements("Member").SingleOrDefault(m => (string?)m.Attribute("Name") == "LEN");
                 if (hiddenLength?.Elements("LibData").SingleOrDefault(d => (string?)d.Attribute("n") == "S7_Visible")?.Attribute("v")?.Value != "false"
                     || (int?)hiddenLength.Attribute("MFlags") != 2055 || (string?)hiddenLength.Attribute("RID") != "0x02000005"

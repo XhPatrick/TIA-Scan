@@ -3,10 +3,11 @@ from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import QMenu
 
 from .english_dialogs import DIALOGS
+from .english_online import ONLINE
 from .english_workspace import WORKSPACE
 
 
-ENGLISH = WORKSPACE | DIALOGS
+ENGLISH = WORKSPACE | DIALOGS | ONLINE
 LANGUAGES = {"zh_CN": "简体中文", "en": "English"}
 
 

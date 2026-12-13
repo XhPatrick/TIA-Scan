@@ -75,6 +75,8 @@ class PointCell(QStyledItemDelegate):
                 painter.setPen(ACCENT if text == "T" else LOW)
                 painter.drawText(data_rect, Qt.AlignmentFlag.AlignCenter, "✓" if text == "T" else "–")
             else:
+                if column == SYMBOL:
+                    text = painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, data_rect.width())
                 painter.drawText(data_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
         if self.table.hasFocus() and index == self.table.currentIndex():
             painter.setPen(QPen(ACCENT, 1, Qt.PenStyle.DotLine))
