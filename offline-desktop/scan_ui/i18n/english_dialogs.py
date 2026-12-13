@@ -1,6 +1,7 @@
 DIALOGS = {
     "第三方许可": "Third-party licenses",
     "声明与源码": "Notices and source",
+    "对应源码": "Source code",
     "打开许可目录": "Open license folder",
     "许可文件不可用，请核对安装目录。": "License file unavailable. Check the installation folder.",
     "核对工程来源": "Check project source",

@@ -4,16 +4,16 @@ GNU Lesser General Public License version 3 (LGPLv3)
 
 本程序通过动态加载方式使用上述库。许可全文位于安装目录下的
 licenses/Qt/LGPL-3.0.txt 和 licenses/Qt/GPL-3.0.txt。
-本程序的专有许可不限制您修改、替换这些库或为调试这些修改进行逆向工程的权利。
+您有权修改、替换这些库，或为调试这些修改进行逆向工程。
 请在程序关闭后，于副本中替换 runtime/PySide6 和 runtime/shiboken6 下
 对应的动态库、扩展和插件，保持原有目录结构，使用兼容 Windows x64、
 Python 3.14 及 Qt 接口的构建。重新启动并打开“关于”查看许可。
 
 Mingcedar Scan dynamically loads the libraries listed above. See
 licenses/Qt/LGPL-3.0.txt and licenses/Qt/GPL-3.0.txt for the license texts.
-The proprietary terms for the application do not restrict your rights to
-modify or replace these libraries or reverse engineer for debugging those
-modifications. To use a compatible build, close the app, work on a copy,
+You may modify or replace these libraries and reverse engineer the
+application to debug those modifications. To use a compatible build, close
+the app, work on a copy,
 replace the relevant DLLs, extensions and plugins in runtime/PySide6 and
 runtime/shiboken6, keeping the directory layout and compatible Windows
 x64, Python 3.14 and Qt interfaces. Restart and open About.

@@ -12,8 +12,9 @@ from .theme import TextButton, button
 PRODUCT = "Mingcedar Scan"
 VERSION = Path(__file__).with_name("VERSION").read_text(encoding="utf-8").strip()
 COPYRIGHT_CREDIT = "2026 MingXu"
-COPYRIGHT = f"Copyright (c) {COPYRIGHT_CREDIT}. All rights reserved."
+COPYRIGHT = f"© {COPYRIGHT_CREDIT} · HQ XSYS"
 WEBSITE = "https://hqxsys.com/"
+SOURCE = "https://github.com/XhPatrick/TIA-Scan"
 
 
 class LicenseDialog(QDialog):
@@ -144,6 +145,13 @@ class AboutDialog(QDialog):
             columns.addLayout(column, 1)
         layout.addWidget(formats)
         layout.addSpacing(12)
+        license_info = QLabel(f'Mingcedar Scan · <a href="{SOURCE}/blob/v{VERSION}/LICENSE.txt">GPL-3.0-only</a>'
+                              f' · <a href="{SOURCE}/releases/tag/v{VERSION}">{tr("对应源码")}</a>')
+        license_info.setOpenExternalLinks(True)
+        license_info.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse |
+                                            Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        layout.addWidget(license_info)
+        layout.addSpacing(6)
         libraries = QLabel("Qt · PySide6 · Shiboken6 © The Qt Company Ltd. and contributors\n"
                            "asyncua © opcua-asyncio contributors")
         libraries.setWordWrap(True)
@@ -171,7 +179,7 @@ class AboutDialog(QDialog):
         site.setCursor(Qt.CursorShape.PointingHandCursor)
         site.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(WEBSITE)))
         details.addWidget(site, 0, Qt.AlignmentFlag.AlignLeft)
-        credit = QLabel(f"© {COPYRIGHT_CREDIT} · HQ XSYS")
+        credit = QLabel(COPYRIGHT)
         credit.setToolTip(COPYRIGHT)
         credit.setObjectName("aboutCredit")
         details.addWidget(credit)

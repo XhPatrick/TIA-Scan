@@ -1,6 +1,13 @@
 ﻿Mingcedar Scan
 Windows x64 使用说明
 
+开源许可与源码
+
+Copyright (c) 2026 HQ XSYS · MingXu
+Mingcedar Scan 采用 GNU 通用公共许可证第 3 版（GPL-3.0-only）。您可按该许可使用、修改和再分发本程序。程序按原样提供，详见解压目录中的 licenses/LICENSE.txt。第三方组件的许可和源码说明可在「关于」中查看。
+在发布页选择与「关于」所示版本一致的标签，下载 Source code (zip) 即可获得对应源码和构建脚本。
+https://github.com/XhPatrick/TIA-Scan/releases
+
 安装与启动
 
 使用安装版时，双击文件名以 -Setup.exe 结尾的安装程序，按提示为当前用户安装。在 Windows 开始菜单中打开 Mingcedar Scan。卸载时可在 Windows 设置的应用列表中找到 Mingcedar Scan。

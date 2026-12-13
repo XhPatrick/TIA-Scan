@@ -112,6 +112,8 @@ def verify_licenses(app):
     qt = installed_version("PySide6-Essentials")
     ua = installed_version("asyncua")
     s7 = installed_version("python-snap7")
+    require(licenses / "LICENSE.txt", "GNU GENERAL PUBLIC LICENSE", "Version 3, 29 June 2007",
+            "END OF TERMS AND CONDITIONS")
     require(licenses / "Qt/NOTICE.txt", f"qt-everywhere-src-{qt}.tar.xz",
             f"pyside-setup-everywhere-src-{qt}.tar.xz", f"Shiboken6 {installed_version('shiboken6')}")
     require(licenses / "Qt/LGPL-3.0.txt", "GNU LESSER GENERAL PUBLIC LICENSE", "4. Combined Works.")
