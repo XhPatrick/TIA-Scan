@@ -10,7 +10,9 @@ Extract Siemens PLC tags from TIA Portal and STEP 7 Classic projects offline. Ex
 
 **界面语言**　点击右上角的语言菜单或按 `Alt+L`，选择「简体中文」或「English」。
 
-![博图 V21 工程扫描结果，包含 3 个 DB、43 个点位和报警与趋势关键词规则](docs/images/scan-rules.png)
+![Mingcedar Scan 扫描博图 V19 工程 MingT.ap19，项目树列出 13 个 DB，结果表显示 2,836 个点位的符号、地址、偏移量和类型](docs/images/v19-db-scan.png)
+
+**TIA Portal V19 实测**　这次扫描在 `MingT.ap19` 中识别出 **13 个 DB，共 2,836 个点位**。[查看如何只读取勾选的 8 个点位](#s7-实测)。
 
 ## 如何把博图 DB 变量导出到 Excel？
 
@@ -19,9 +21,7 @@ Extract Siemens PLC tags from TIA Portal and STEP 7 Classic projects offline. Ex
 3. 点击项目树中的 DB，按 `Ctrl+F` 搜索符号名或 `DB1.DBX0.3` 等地址。用「规则」批量标记报警和趋势候选点。
 4. 勾选需要的行，点击「导出」，选择 **Excel → 已勾选**。该范围包含当前筛选条件之外的已勾选点位。要保存规则、筛选和勾选状态，按 `Ctrl+S` 保存 SQLite 会话。
 
-| 打开本地工程或已保存的结果 | 通过 S7 或 OPC UA 只读测试点位 |
-| --- | --- |
-| [![工程扫描首页，支持拖入工程和加载结果](docs/images/start.png)](docs/images/start.png) | [![在线测试页，显示 PLC 连接参数、点位表和读取时间](docs/images/online-test.png)](docs/images/online-test.png) |
+[打开工程或加载结果](docs/images/start.png) · [V21 示例中的报警与趋势规则](docs/images/scan-rules.png)
 
 ## 支持哪些工程和地址？
 
@@ -53,7 +53,19 @@ Extract Siemens PLC tags from TIA Portal and STEP 7 Classic projects offline. Ex
 | **S7 直连** | 在扫描页按 `Ctrl+Shift+C` 复制已勾选行，切到测试页确认导入，输入 PLC 的 IPv4 地址。也可手动输入 `DB1.DBD4` 并选择 `Real`。 |
 | **OPC UA** | 输入服务器 IP 即使用默认端口 4840。自定义端口或路径可填完整端点。读取时使用服务器提供的 NodeId，例如 `ns=2;s=Speed`。 |
 
-点击「地址与粘贴」可以搜索工程符号或批量粘贴点位。用「移除所选」或「一键清空」整理当前协议的测试表。 [连接参数与操作说明](offline-desktop/使用说明.txt)
+点击「地址与粘贴」可以搜索工程符号或批量粘贴点位。用「移除所选」或「一键清空」整理当前协议的测试表。[连接设置截图](docs/images/online-test.png) · [操作说明](offline-desktop/使用说明.txt)
+
+### S7 实测
+
+在上面的 V19 工程中，勾选 DB1 的 6 项和 DB2 的 2 项。右键选择「复制已勾选行」，切换到「在线测试」。导入预览只列出这 **8 个点位**。核对地址和数据类型后，点击「确认导入」。图中的 IP 仅用于本次测试，请填写你有权访问的 PLC 地址。
+
+| 1. 复制已勾选的 8 项 | 2. 核对 S7 直连导入预览 |
+| --- | --- |
+| [![扫描结果中勾选了 8 项，右键菜单显示复制已勾选行和快捷键 Ctrl+Shift+C](docs/images/v19-checked-tags.png)](docs/images/v19-checked-tags.png) | [![S7 导入预览列出 DB1 的 6 项和 DB2 的 2 项，包含绝对地址、数据类型和符号地址](docs/images/s7-import-preview.png)](docs/images/s7-import-preview.png) |
+
+**3. 查看读数**　测试表中的 8 行都有读数，读取时间均为 `10:11:31`。其中 `DB1.DBW2`（`Int`）的值为 `75`，最后两行 `DB2.DBX0.0` 和 `DB2.DBX0.1`（`Bool`）分别为 `True` 和 `False`。
+
+![S7 直连测试表显示 8 个点位的符号、绝对地址、类型、读数和读取时间](docs/images/s7-live-values.png)
 
 ## 从点位表到 HMI / SCADA
 

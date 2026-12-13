@@ -10,7 +10,9 @@ For a read-only check of live values, use S7 or OPC UA. The screenshots below sh
 
 **Interface language**　Open the language menu in the top-right corner or press `Alt+L`, then select **English** or **简体中文**.
 
-![TIA Portal V21 project showing three data blocks, 43 tags, and keyword rules for alarms and trends](docs/images/scan-rules.png)
+![Mingcedar Scan showing 13 DBs and 2,836 tags from the TIA Portal V19 project MingT.ap19, with symbols, addresses, offsets, and types](docs/images/v19-db-scan.png)
+
+**TIA Portal V19 example**　Scan found **2,836 tags** across **13 DBs** in this copy of `MingT.ap19`. [See how to select eight tags and read their values over S7](#s7-test-results).
 
 ## Export PLC tags to Excel or CSV
 
@@ -19,9 +21,7 @@ For a read-only check of live values, use S7 or OPC UA. The screenshots below sh
 3. Select a DB in the project tree. Press **Ctrl+F** to find a symbol or an address such as `DB1.DBX0.3`. Use **Rules** to flag alarm and trend candidates.
 4. Check the rows you need. Click **Export**, choose Excel or CSV, and set the scope to **Checked**. This includes checked tags outside the current filter. Press **Ctrl+S** to save a SQLite session with your selections, rules, and filters.
 
-| Open a project or a saved session | Check live values over S7 or OPC UA |
-| --- | --- |
-| [![Scan workspace with project and session controls](docs/images/start.png)](docs/images/start.png) | [![Online test with connection settings, selected tags and read times](docs/images/online-test.png)](docs/images/online-test.png) |
+[Open a project or a saved session](docs/images/start.png) · [Alarm and trend rules in a V21 project](docs/images/scan-rules.png)
 
 ## Supported projects and DB addresses
 
@@ -53,7 +53,19 @@ For a read-only check of live values, use S7 or OPC UA. The screenshots below sh
 
 The test table shows only the tags you add. Readable tags on the active connection refresh in batches, typically once per second. Switching back to **Scan** pauses polling.
 
-Open **Address and paste** to search project symbols or paste several tags. Use **Remove selected** or **Clear all** to edit the current protocol’s test list.
+Open **Address and paste** to search project symbols or paste several tags. Use **Remove selected** or **Clear all** to edit the current protocol’s test list. [View connection settings](docs/images/online-test.png)
+
+### S7 test results
+
+In the V19 project above, select six tags from DB1 and two from DB2. Right-click and choose **Copy checked rows**, then switch to **Online test**. The preview lists only those **eight tags**. Check the addresses and data types, then click **Import**. Use the address of a PLC you have permission to access. The IP shown here belongs to the test setup.
+
+| 1. Copy the eight checked tags | 2. Review the S7 import |
+| --- | --- |
+| [![Eight checked rows and the Copy checked rows command with its Ctrl+Shift+C shortcut](docs/images/v19-checked-tags.png)](docs/images/v19-checked-tags.png) | [![S7 import preview listing six tags from DB1 and two from DB2 with their addresses, data types, and symbols](docs/images/s7-import-preview.png)](docs/images/s7-import-preview.png) |
+
+**3. Check the readings**　All eight rows show a value at `10:11:31`. The `Int` at `DB1.DBW2` reads `75`. The last two rows show `True` at `DB2.DBX0.0` and `False` at `DB2.DBX0.1`.
+
+![S7 test results showing symbols, absolute addresses, data types, live values, and read times for all eight tags](docs/images/s7-live-values.png)
 
 ## From tag review to HMI and SCADA
 
